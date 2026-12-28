@@ -6,8 +6,11 @@ import {Candidates, Countdown, LiveStates, StateMap, StatsBar, Why} from "./elec
 import {Trade} from "./trade.tsx";
 import {collectUsdc, object, read, scan, write} from "./wallet.ts";
 
+/** A subject picked in the menu: /?s=Politics */
+const subject = () => { const s = new URLSearchParams(location.search).get("s") ?? ""; return [...CATEGORIES, "Saved"].includes(s) ? s : "All"; };
 export function Home() {
-  const {events, news, mode, saved} = useApp(), [cat, setCat] = useState("All"), [q, setQ] = useState(""), [sort, setSort] = useState("top");
+  const {events, news, mode, saved, config, me, ask} = useApp(), [cat, setCat] = useState(subject), [q, setQ] = useState(""), [sort, setSort] = useState("top");
+  useEffect(() => { const f = () => { setCat(subject()); document.getElementById("markets")?.scrollIntoView(); }; addEventListener("cv-cat", f); if (subject() !== "All") f(); return () => removeEventListener("cv-cat", f); }, []);
   const all = events.filter((e) => mode === "points" || e.markets.some((m) => m.chain));
   const vol = (e: (typeof all)[number]) => view(e, mode).volume;
   // State questions have their own section; a search still finds them.
@@ -20,13 +23,14 @@ export function Home() {
       <div className="rock"><img src="/rock.webp" alt="Zuma Rock, with two Nigerian flags" width="1500" height="533" fetchPriority="high" /></div>
       <div className="say"><p>Nigeria 2027 presidential election</p><h1>Predict. Stake. <em>Win.</em></h1>
         <p>Back your candidate{all.some((e) => e.state) && " in any state"} and {mode === "usdc" ? "earn" : "win points"} if your prediction is correct.</p>
-        <button className="btn" onClick={explore}>Explore markets →</button></div>
+        {all.length ? <button className="btn" onClick={explore}>Explore markets →</button> : <Link to="/docs/start" className="btn">See how it works →</Link>}</div>
     </section><Countdown /></div>
-    <StatsBar /><div className="three"><Candidates /><StateMap /><LiveStates /></div><Why /></>}
+    {all.length > 0 && <StatsBar />}<div className={all.length ? "three" : "three duo"}><Candidates /><StateMap />{all.length > 0 && <LiveStates />}</div><Why /></>}
+    {plain && !all.length ? <div className="note" id="markets"><b>The first questions open soon.</b><p>Set up your account now and you start with {config.start.toLocaleString("en")} free points.</p><span className="chips">{!me && <button className="go-in" onClick={() => ask("wallet")}>Connect wallet</button>}<Link to="/docs/start" className="btn line">Read how it works</Link></span></div> : <>
     <nav className="cats" id="markets" aria-label="Subjects">{["All", ...CATEGORIES, "Saved"].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
     <div className="find"><input type="search" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
       <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order"><option value="top">Most traded</option><option value="new">Newest</option><option value="soon">Closing soon</option><option value="done">Finished</option></select></div>
-    {list.length ? <div className="cards">{list.map((e) => <Card key={e.id} e={e} />)}</div> : <p className="empty">{cat === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}
+    {list.length ? <div className="cards">{list.map((e) => <Card key={e.id} e={e} />)}</div> : <p className="empty">{cat === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}</>}
     {plain && news.length > 0 && <section><header className="h"><h2>Nigerian news</h2><Link to="/news">See all</Link></header><News lead list={news.slice(0, 5)} /></section>}
   </>;
 }
@@ -145,15 +149,15 @@ export function Portfolio() {
 const signed = (n: number) => <b className={n >= 0 ? "up" : "down"}>{n >= 0 ? "+" : "−"}{pts(Math.abs(n))}</b>;
 export function Leaders() {
   const {me} = useApp(), [period, setPeriod] = useState("all"), [by, setBy] = useState("profit"), {d, err} = useLoad(() => api<{leaders: Leader[]}>(`leaders?period=${period}&by=${by}`), [period, by], 60_000);
-  return <><h1>Leaderboard</h1><p className="sub">{by === "profit" ? "Points won or lost, without the free ones we gave." : "How many points each person traded."}</p>
+  return <div className="slim"><h1>Leaderboard</h1><p className="sub">{by === "profit" ? "Points won or lost, without the free ones we gave." : "How many points each person traded."}</p>
     <div className="picks"><nav className="cats small" aria-label="Time">{[["day", "Today"], ["week", "7 days"], ["month", "30 days"], ["all", "All time"]].map(([k, t]) => <button key={k} className={k === period ? "on" : ""} onClick={() => setPeriod(k!)}>{t}</button>)}</nav>
       <nav className="cats small" aria-label="Order">{[["profit", "Profit"], ["volume", "Traded"]].map(([k, t]) => <button key={k} className={k === by ? "on" : ""} onClick={() => setBy(k!)}>{t}</button>)}</nav></div>
-    {!d ? <p className="empty">{err || "Loading…"}</p> : d.leaders.length ? <ol className="rank">{d.leaders.map((l, i) => <li key={l.id} className={l.id === me?.id ? "on" : ""}><em>{i + 1}</em><span><Name id={l.id} name={l.name} /><small>{l.questions} {l.questions === 1 ? "answer" : "answers"} traded</small></span>{by === "profit" ? signed(l.profit) : <b>{pts(l.volume)}</b>}</li>)}</ol> : <p className="empty">Nobody has traded {period === "all" ? "yet" : "in this time"}. Be the first.</p>}</>;
+    {!d ? <p className="empty">{err || "Loading…"}</p> : d.leaders.length ? <ol className="rank">{d.leaders.map((l, i) => <li key={l.id} className={l.id === me?.id ? "on" : ""}><em>{i + 1}</em><span><Name id={l.id} name={l.name} /><small>{l.questions} {l.questions === 1 ? "answer" : "answers"} traded</small></span>{by === "profit" ? signed(l.profit) : <b>{pts(l.volume)}</b>}</li>)}</ol> : <p className="empty">Nobody has traded {period === "all" ? "yet" : "in this time"}. Be the first.</p>}</div>;
 }
 
 export function ActivityPage() {
   const {d, err} = useLoad(() => api<{trades: Act[]}>("activity"), [], 10_000);
-  return <><h1>Activity</h1><p className="sub">Every trade made with free points, newest first.</p>{!d ? <p className="empty">{err || "Loading…"}</p> : d.trades.length ? <Trades list={d.trades} event /> : <p className="empty">No trades yet. Be the first.</p>}</>;
+  return <div className="slim"><h1>Activity</h1><p className="sub">Every trade made with free points, newest first.</p>{!d ? <p className="empty">{err || "Loading…"}</p> : d.trades.length ? <Trades list={d.trades} event /> : <p className="empty">No trades yet. Be the first.</p>}</div>;
 }
 
 /** Profit day by day. The figures beside it carry the exact numbers. */
@@ -164,11 +168,11 @@ function Line({days, now}: {days: {day: number; profit: number}[]; now: number})
 export function ProfilePage({id}: {id: number}) {
   const {me} = useApp(), {d: p, err} = useLoad(() => api<Profile>(`user/${id}`), [id], 30_000);
   if (!p) return <p className="empty">{err || "Loading…"}</p>;
-  return <><h1>{p.name}</h1><p className="sub">Joined {date(p.joined)}{p.id === me?.id && ". This is what everyone sees."}</p>
+  return <div className="slim"><h1>{p.name}</h1><p className="sub">Joined {date(p.joined)}{p.id === me?.id && ". This is what everyone sees."}</p>
     <dl className="tiles"><div><dt>Profit</dt><dd>{signed(p.profit)}</dd></div><div><dt>Traded</dt><dd>{pts(p.volume)}</dd></div><div><dt>Answers traded</dt><dd>{p.questions}</dd></div><div><dt>Biggest win</dt><dd>{p.best > 0 ? `+${pts(p.best)}` : "–"}</dd></div></dl>
     {p.days.length > 0 && <section><h2>Profit over time</h2><Line days={p.days} now={p.profit} /></section>}
     <h2>Open shares</h2>{p.open.length ? <ul className="list">{p.open.map((x) => <li key={x.market}><Link to={`/q/${x.event}?m=${x.market}`}><span><b>{x.icon || "🗳️"} {x.title}</b><small>{[x.label, x.yes > 0 && `${pts(x.yes)} Yes`, x.no > 0 && `${pts(x.no)} No`].filter(Boolean).join(" · ")}</small></span><b>{pts(x.worth)} pts</b></Link></li>)}</ul> : <p className="empty">Nothing open.</p>}
-    <h2>Latest trades</h2>{p.trades.length ? <Trades list={p.trades} event /> : <p className="empty">No trades yet.</p>}</>;
+    <h2>Latest trades</h2>{p.trades.length ? <Trades list={p.trades} event /> : <p className="empty">No trades yet.</p>}</div>;
 }
 
 export function Terms() {
@@ -182,17 +186,4 @@ export function Terms() {
     <h2>What we keep</h2><p>Your chosen name, your wallet address if you connect one, your trades and your comments. Your name, trades, profit and comments are public. Your wallet address is not shown to other people. We keep a scrambled form of your internet address to stop one person making many accounts.</p>
     <h2>What we don't do</h2><p>We don't ask for your email or phone number, we don't show ads and we don't sell your data. We never ask for your recovery phrase or private key. Anyone who does is a thief.</p>
     <h2>Other sites</h2><p>News pictures load from the publishers, so they can see that a picture was opened. Stories open on their own websites. Anything you do on Base is public forever.</p></article>;
-}
-
-export function How() {
-  const {config} = useApp();
-  return <article className="text"><h1>How it works</h1>
-    <h2>The price is the chance</h2><p>Each question has Yes and No shares. If Yes costs 70, people think there is about a 70% chance. When people buy Yes, its price goes up and No goes down.</p>
-    <h2>If you are right</h2><p>Every share of the right answer pays {config.real ? "1 USDC (or 1 point)" : "1 point"}. Shares of the wrong answer pay nothing. You can sell before a question closes.</p>
-    <h2>Free points</h2><p>You start with {config.start.toLocaleString("en")} points and can take {config.daily} more each day. Points are for fun and the leaderboard. They have no money value and can't be cashed out.</p>
-    {config.real && <><h2>USDC on Base</h2><p>The money is kept in Gnosis Conditional Tokens, the open and audited contract that Polymarket also uses, not by us. One Yes and one No share are always backed by exactly 1 USDC there, and your shares are in your own wallet. Nobody, including our team, can take them. You can lose everything you put into a question. You must be 18 or older.</p>
-      <h2>Getting USDC</h2><p>Buy USDC in a wallet or exchange you trust and send it to your own wallet on the Base network. Keep a little ETH on Base for network fees, usually a few cents or less.</p><h2>Fees</h2><p>There is one fee, paid when you buy or sell: shares × rate × price × (1 − price). It is highest at 50% and close to zero near 0% or 100%. There is no fee on winnings. Each question keeps the rate it opened with, and the ticket shows the exact fee before you trade.</p></>}
-    <h2>Who opens questions</h2><p>Only our team and people we choose. Each question's rules and the source of the result are written before trading starts and can't be changed.</p>
-    <h2>How a result is decided</h2><p>Trading stops first. Then our approvers check the source named in the rules, and more than one of them has to agree. If a question can't be decided fairly it is void and each share pays half.{config.real && " For USDC, two approvers must agree, then anyone has 24 hours to object with a deposit before winners collect. If there is no result 30 days after closing, anyone can void the question."}</p>
-    <h2>Not a poll</h2><p>These numbers come from people trading. They are not an opinion poll and not an official result. We are not connected to INEC or any party.</p></article>;
 }

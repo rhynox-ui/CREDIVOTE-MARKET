@@ -5,7 +5,7 @@ import {CANDIDATES, CATEGORIES, loginText, NO, STATES, stateQuestion, VOID, VOTI
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
-const owners = (env: Env) => (env.OWNER_WALLET ?? "").split(/[\s,]+/).filter((a) => isAddress(a, {strict: false})).map((a) => getAddress(a));
+export const owners = (env: Env) => (env.OWNER_WALLET ?? "").split(/[\s,]+/).filter((a) => isAddress(a, {strict: false})).map((a) => getAddress(a));
 
 export async function nonce(db: D1Database) {
   const n = random(), t = now();
@@ -118,7 +118,7 @@ export async function editEvent(db: D1Database, who: Staff, id: number, b: Recor
 }
 
 /** answer: "yes", "no", "void", or the id of the winning answer. */
-export async function vote(db: D1Database, who: Staff, id: number, answer: string) {
+export async function vote(db: D1Database, who: Staff, id: number, answer: string, own: string[]) {
   const e = await db.prepare("SELECT title, closes_at, multi, done FROM events WHERE id=?").bind(id).first<{title: string; closes_at: number; multi: number; done: number}>();
   const {results: ms} = await db.prepare("SELECT id, chain_no FROM markets WHERE event_id=?").bind(id).all<{id: number; chain_no: number | null}>();
   if (!e || !ms.length) throw new Bad("Question not found.", 404);
@@ -128,7 +128,8 @@ export async function vote(db: D1Database, who: Staff, id: number, answer: strin
   const allowed = e.multi ? [...ms.map((m) => String(m.id)), "void"] : ["yes", "no", "void"];
   if (!allowed.includes(answer)) throw new Bad("Choose a result.");
   await db.batch([db.prepare("INSERT INTO votes VALUES(?,?,?,?) ON CONFLICT(event_id,address) DO UPDATE SET answer=excluded.answer, at=excluded.at").bind(id, who.address, answer, now()), note(db, who, `Voted ${answer}: ${e.title}`)]);
-  const {results: votes} = await db.prepare("SELECT address FROM votes WHERE event_id=? AND answer=?").bind(id, answer).all<{address: string}>();
+  // The vote of someone who has since been removed is worth nothing.
+  const {results: votes} = await db.prepare(`SELECT address FROM votes WHERE event_id=? AND answer=? AND (address IN (SELECT address FROM staff WHERE approver=1) OR address IN (SELECT value FROM json_each(?)))`).bind(id, answer, JSON.stringify(own)).all<{address: string}>();
   const need = Math.max(1, Number((await settings(db)).approvals));
   if (votes.length < need) return {decided: false, votes: votes.length, need};
   for (const m of ms) await settle(db, m.id, answer === "void" ? VOID : e.multi ? (String(m.id) === answer ? YES : NO) : answer === "yes" ? YES : NO);

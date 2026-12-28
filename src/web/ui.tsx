@@ -1,4 +1,5 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from "react";
+import {CATEGORIES} from "../shared/types.ts";
 import type {Config, EventView, NewsView, Stats} from "../shared/types.ts";
 import {ago, pct, pts, short, usd, type Me} from "./api.ts";
 import {connected, say, wallets, type Found} from "./wallet.ts";
@@ -32,10 +33,10 @@ export function useLoad<T>(f: () => Promise<T>, deps: unknown[], every = 0) {
   useEffect(() => { void load(); const t = every ? setInterval(() => { if (!document.hidden) void load(); }, every) : 0; return () => { n.current++; clearInterval(t); }; }, [load, every]);
   return {d, err, load};
 }
-export function Sheet({title, close, children}: {title: string; close: () => void; children: ReactNode}) {
+export function Sheet({title, close, children, side = false}: {title: string; close: () => void; children: ReactNode; side?: boolean}) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className="sheet" onClose={close} onClick={(e) => { if (e.target === ref.current) close(); }}><div><header><h2>{title}</h2><button className="x" onClick={close} aria-label="Close">×</button></header>{children}</div></dialog>;
+  return <dialog ref={ref} className={side ? "sheet drawer" : "sheet"} onClose={close} onClick={(e) => { if (e.target === ref.current) close(); }}><div><header><h2>{title}</h2><button className="x" onClick={close} aria-label="Close">×</button></header>{children}</div></dialog>;
 }
 /** Wallets that have their own browser, for a phone where no wallet is found on the page. */
 const APPS = (): [string, string][] => { const u = encodeURIComponent(location.href), here = location.host + location.pathname; return [
@@ -53,6 +54,7 @@ export function WalletSheet({close}: {close: () => void}) {
     <p className="mute">You sign a free message to prove the wallet is yours. It moves nothing. We never ask for your recovery phrase or private key.{!config.real && " Trading uses free points for now."}</p>
   </Sheet>;
 }
+const leave = (safe: boolean) => safe || confirm("This account is only on this device. If you sign out without a wallet, it is gone for good. Sign out?");
 export function AccountSheet({close}: {close: () => void}) {
   const {me, signOut, ask, wallet, mode, toast} = useApp();
   if (!me) return null;
@@ -61,7 +63,29 @@ export function AccountSheet({close}: {close: () => void}) {
     <p>{pts(me.balance)} points{me.wallet && <> · <button className="copy" onClick={() => void navigator.clipboard.writeText(me.wallet!).then(() => toast("Address copied."))}>{short(me.wallet)}</button></>}{mode === "usdc" && !wallet && " · wallet not connected"}</p>
     {!me.wallet && <button className="btn main wide" onClick={() => ask("wallet")}>Connect wallet to keep this account</button>}
     <div className="menu">{row("/portfolio", "Portfolio")}{row(`/u/${me.id}`, "My public profile")}{me.staff && row("/staff", "Staff")}
-      <button className="go" onClick={() => { if (me.wallet || confirm("This account is only on this device. If you sign out without a wallet, it is gone for good. Sign out?")) { signOut(); close(); } }}>Sign out</button></div>
+      <button className="go" onClick={() => { if (leave(!!me.wallet)) { signOut(); close(); } }}>Sign out</button></div>
+  </Sheet>;
+}
+const ICONS: Record<string, string> = {
+  home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", people: "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 10c0-5 4-7 8-7s8 2 8 7", map: "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z", news: "M5 5h14v14H5zM8 9h8M8 13h8M8 16h5", cup: "M8 4h8v5a4 4 0 0 1-8 0zM12 13v4m-4 3h8M8 6H5c0 3 1 4 3 4m8-4h3c0 3-1 4-3 4",
+  bag: "M4 8h16v11H4zM9 8V5h6v3", pulse: "M3 12h4l3-8 4 16 3-8h4", book: "M5 4h12a2 2 0 0 1 2 2v14H7a2 2 0 0 1-2-2zM5 18a2 2 0 0 1 2-2h12M9 8h6", shield: "M12 3l7 3v6c0 5-3 8-7 9-4-1-7-4-7-9V6zM9 12l2 2 4-4", help: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.300-1 .8-1 1.700M12 16.500v.1", page: "M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5", save: "M6 4h12v16l-6-4.500L6 20z", user: "M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM5 20c0-4 3-6 7-6s7 2 7 6", key: "M14 10a4 4 0 1 0-3.500 4L12 15.500V18h2.500v2.500H18V17z", x: "M5 4l14 16M19 4L5 20", percent: "M6 18L18 6M8 9.500a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3zm8 8a1.500 1.500 0 1 0 0-3 1.500 1.500 0 0 0 0 3z"};
+export const Icon = ({n}: {n: string}) => <svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d={ICONS[n]} /></svg>;
+export function Menu({close}: {close: () => void}) {
+  const {me, ask, signOut, path, config, mode, setMode} = useApp();
+  const row = (to: string, t: string, i: string, more?: string) => <Link to={to} className={`it ${path === to ? "on" : ""}`} onClick={close}><Icon n={i} />{t}{more && <small>{more}</small>}</Link>;
+  return <Sheet title="Menu" side close={close}>
+    {me ? <div className="mecard"><Link to="/portfolio" onClick={close}><b>{me.name}</b><small>{pts(me.balance)} points{me.wallet ? ` · ${short(me.wallet)}` : ""}</small></Link>{!me.wallet && <button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button>}</div>
+      : <div className="mecard"><small>Start with {config.start.toLocaleString("en")} free points.</small><button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button><button className="btn line" onClick={() => ask("join")}>Join without a wallet</button></div>}
+    {config.real && <div className="switch wide" role="group" aria-label="Points or USDC">{(["points", "usdc"] as const).map((m) => <button key={m} aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{m === "usdc" ? "USDC" : "Free points"}</button>)}</div>}
+    <nav className="items"><button className="it" onClick={() => ask("search")}><svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5" /></svg>Search</button>
+      <h3>Markets</h3>{row("/", "All questions", "home")}
+      <div className="subj">{CATEGORIES.map((c) => <Link key={c} to={`/?s=${c}`} onClick={close}>{c}</Link>)}</div>
+      {row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}
+      {row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}
+      <h3>You</h3>{row("/portfolio", "Portfolio", "bag", me ? undefined : "Daily points")}{row("/?s=Saved", "Saved questions", "save")}{me && row(`/u/${me.id}`, "Public profile", "user")}{me?.staff && row("/staff", "Staff", "key")}
+      <h3>Learn</h3>{row("/docs/start", "How it works", "help")}{row("/docs", "Full guide", "book")}{row("/docs/fees", "Fees", "percent")}{row("/docs/safety", "Safety and risks", "shield")}{row("/docs/help", "Problems and answers", "help")}{row("/terms", "Terms and privacy", "page")}
+      <a className="it" href="https://x.com/Creditvote" target="_blank" rel="noopener noreferrer"><Icon n="x" />Follow @Creditvote</a>
+      {me && <button className="it" onClick={() => { if (leave(!!me.wallet)) { signOut(); close(); } }}><svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" /></svg>Sign out</button>}</nav>
   </Sheet>;
 }
 export {connected};
@@ -89,13 +113,13 @@ export function Card({e}: {e: EventView}) {
     <footer><span>{money(mode, v.volume)} traded</span><span>{e.category}</span>{!e.multi && <Change v={first.change} />}<Star id={e.id} /></footer>
   </article>;
 }
-/** The publisher's own picture, loaded from the publisher. With none, a plain tile with its name. */
-const Pic = ({n}: {n: NewsView}) => <span className="pic"><b>{n.source}</b>{n.image && <img src={n.image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => e.currentTarget.remove()} />}</span>;
+/** The publisher's own picture, loaded from the publisher. If it doesn't load, Zuma Rock. */
+const Pic = ({n}: {n: NewsView}) => <span className="pic"><img src={n.image || "/rock.webp"} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => { const i = e.currentTarget; if (!i.src.endsWith("/rock.webp")) i.src = "/rock.webp"; }} /></span>;
 export function News({list, tie = true, lead = false}: {list: NewsView[]; tie?: boolean; lead?: boolean}) {
   const {events, mode} = useApp();
   return <ul className="news">{list.map((n, i) => {
     const e = events.find((x) => x.id === n.eventId), top = e && view(e, mode).top[0];
-    return <li key={n.id} className={lead && i === 0 && n.image ? "lead" : ""}><a href={n.url} target="_blank" rel="noopener noreferrer"><Pic n={n} /><span><h3>{n.title}</h3>
+    return <li key={n.id} className={lead && i === 0 ? "lead" : ""}><a href={n.url} target="_blank" rel="noopener noreferrer"><Pic n={n} /><span><h3>{n.title}</h3>
       <small>{n.pinned && <b>Pinned</b>}<em>{n.source}</em><span>{ago(n.at)}</span><span>{n.category}</span></small></span></a>
       {tie && e && top && <Link to={`/q/${e.id}`} className="tie"><span>{e.icon || "🗳️"} {e.title}</span><b>{e.multi ? `${top.m.label} ` : ""}{pct(top.p)}</b></Link>}</li>;
   })}</ul>;

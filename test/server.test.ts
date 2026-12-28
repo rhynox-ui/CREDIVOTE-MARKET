@@ -200,7 +200,7 @@ test("news: only the publisher's links, only our subjects, tied to the right que
   const x = await app();
   await x.open({title: "Who will win the 2027 election?", keywords: "INEC, election"});
   assert.equal(parseFeed(RSS, "punchng.com", now()).length, 3);
-  const get = (async () => new Response(RSS)) as unknown as typeof fetch;
+  const get = (async () => new Response(`${RSS}<meta property="og:image" content="https://punchng.com/i.jpg">`)) as unknown as typeof fetch;
   await readNews(x.db, 5, get); await readNews(x.db, 5, get);
   const {news} = await x.call("news");
   assert.equal(news.length, 2);
@@ -367,4 +367,18 @@ test("news pictures: from the feed, else from the story's page, never unsafe", a
   const {news} = await x.call("news");
   assert.deepEqual(news.map((n: any) => [n.title, n.image]), [["INEC speaks", "https://punchng.com/i.jpg"]]);
   assert.equal(asked.filter((u) => u === "https://punchng.com/a").length, 1);
+  // No picture yet: kept out of sight, and asked for again even after the feed has dropped it.
+  await x.db.prepare("INSERT INTO news(url,title,source,category,at) VALUES('https://punchng.com/c','INEC trains staff','Punch','Politics',?)").bind(now() - 60).run();
+  assert.equal((await x.call("news")).news.length, 1); assert.equal((await x.call("home")).news.length, 1);
+  await readNews(x.db, 5, get);
+  assert.ok((await x.call("news")).news.every((n: any) => n.image)); assert.equal((await x.call("news")).news.length, 2);
+});
+test("a removed approver's vote no longer counts for points", async () => {
+  const x = await app(), {id} = await x.open(), acc = privateKeyToAccount(generatePrivateKey());
+  await x.call("staff/person", {address: acc.address, name: "Two", creator: false, approver: true}, x.boss);
+  const {staff} = await walletIn(x, acc);
+  await x.db.prepare("UPDATE events SET closes_at=? WHERE id=?").bind(now() - 1, id).run();
+  assert.equal((await x.call("staff/vote", {event: id, answer: "void"}, {"x-staff": staff})).decided, false);
+  await x.call("staff/person", {address: acc.address, name: "Two", creator: false, approver: false}, x.boss);
+  assert.equal((await x.call("staff/vote", {event: id, answer: "void"}, x.boss)).decided, false);
 });

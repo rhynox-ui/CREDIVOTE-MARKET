@@ -41,6 +41,8 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
 }
 
 const NEWS = "n.id, n.title, n.url, n.source, n.at, n.category, n.pinned, n.hidden, n.event_id eventId, n.image";
+/** The public only sees stories that have their picture. */
+const SEEN = "n.hidden=0 AND (n.image<>'' OR n.pinned=1)";
 const news = async (db: D1Database, where: string, limit: number, ...args: (number | string)[]) =>
   (await db.prepare(`SELECT ${NEWS} FROM news n WHERE ${where} ORDER BY n.pinned DESC, n.at DESC LIMIT ${limit}`).bind(...args).all<NewsView>()).results.map((n) => ({...n, pinned: !!n.pinned, hidden: !!n.hidden}));
 
@@ -66,7 +68,7 @@ let front: {db: D1Database; at: number; v: object} | null = null;
 async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
-  const v = {stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, "n.hidden=0", 12)};
+  const v = {stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, SEEN, 12)};
   front = {db, at: Date.now(), v};
   return v;
 }
@@ -89,7 +91,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
 
   switch (`${req.method} ${path}`) {
     case "GET home": return {config: await config(db, req.cf?.country), ...await home(db)};
-    case "GET news": return {news: await news(db, "n.hidden=0", 80)};
+    case "GET news": return {news: await news(db, SEEN, 80)};
     case "GET leaders": return {leaders: await points.leaders(db, url.searchParams.get("period") ?? "", url.searchParams.get("by") ?? "")};
     case "GET activity": return {trades: await points.activity(db)};
     // Every question the person holds or held, even when it is too old for the home page.
@@ -119,7 +121,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     case "POST staff/edit": { const s = await who("creator"); if (b.featured !== undefined && !s.owner) throw new Bad("Only the owner can feature a question.", 403); await staff.editEvent(db, s, Number(b.id), b); return {ok: true}; }
     case "POST staff/link": { const s = await who("creator"), set = await settings(db); if (!set.contract) throw new Bad("Deploy the contract first."); await link(db, reader(env, set), Number(b.event), Array.isArray(b.ids) ? b.ids.map(Number) : []); await staff.note(db, s, `Opened in USDC: question ${b.event}`).run(); return {ok: true}; }
     case "POST staff/sync": await who(); return {synced: await syncNow(env)};
-    case "POST staff/vote": return staff.vote(db, await who("approver"), Number(b.event), String(b.answer));
+    case "POST staff/vote": return staff.vote(db, await who("approver"), Number(b.event), String(b.answer), staff.owners(env));
     case "POST staff/news": {
       const s = await who("creator"), id = Number(b.id);
       await db.batch([
@@ -147,7 +149,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     if (!e) throw new Bad("Question not found.", 404);
     const days = {"1d": 1, "1w": 7, "1m": 30}[url.searchParams.get("range") ?? ""], from = days ? now() - days * 86400 : e.createdAt;
     const real = url.searchParams.get("real") === "1" ? 1 : 0;
-    return {event: e, config: await config(db, req.cf?.country), history: await history(db, id, real, from), news: await news(db, "n.hidden=0 AND n.event_id=?", 8, id), trades: await points.eventTrades(db, id), holders: await points.holders(db, id), comments: await points.comments(db, id)};
+    return {event: e, config: await config(db, req.cf?.country), history: await history(db, id, real, from), news: await news(db, `${SEEN} AND n.event_id=?`, 8, id), trades: await points.eventTrades(db, id), holders: await points.holders(db, id), comments: await points.comments(db, id)};
   }
   const p = !post && /^user\/(\d{1,12})$/.exec(path);
   if (p) return points.profile(db, Number(p[1]));

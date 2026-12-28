@@ -91,16 +91,20 @@ async function readFeed(db: D1Database, turn: number, get: typeof fetch) {
   const items = parseFeed((await r.text()).slice(0, 1_500_000), f.host, t).filter((i) => i.at > t - 3 * 86400);
   const {results: events} = await db.prepare("SELECT id, keywords FROM events WHERE hidden=0 AND done=0 AND keywords<>''").all<{id: number; keywords: string}>();
   const good = items.map((i) => ({...i, event: match(i.title, events), category: classify(i.title)})), keep = good.filter((i) => i.event || i.category);
-  // Feeds without pictures: ask the newest stories' own pages, a few at a time.
-  const {results: known} = await db.prepare("SELECT url FROM news WHERE image<>'' AND source=?").bind(f.name).all<{url: string}>();
-  const have = new Set(known.map((x) => x.url));
-  await Promise.all(keep.filter((i) => !i.image && !have.has(i.url)).slice(0, 5).map(async (i) => {
+  // Feeds without pictures: ask the stories' own pages, newest first, a few at a time. A story stays out of sight until it has one.
+  const {results: old} = await db.prepare("SELECT url, image FROM news WHERE source=? AND at>? ORDER BY at DESC").bind(f.name, t - 3 * 86400).all<{url: string; image: string}>();
+  const have = new Set(old.filter((x) => x.image).map((x) => x.url)), here = new Set(keep.map((i) => i.url));
+  const ask = [...keep.filter((i) => !i.image && !have.has(i.url)), ...old.filter((x) => !x.image && !here.has(x.url))].slice(0, 10), late: {url: string; image: string}[] = [];
+  await Promise.all(ask.map(async (i) => {
     try {
-      const p = await get(i.url, {headers: agent, signal: AbortSignal.timeout(6000)}), to = p.url ? new URL(p.url).hostname : f.host;
-      if (p.ok && (to === f.host || to.endsWith(`.${f.host}`))) i.image = pageImage((await p.text()).slice(0, 300_000));
+      const p = await get(i.url, {headers: agent, signal: AbortSignal.timeout(8000)}), to = p.url ? new URL(p.url).hostname : f.host;
+      if (!p.ok || !(to === f.host || to.endsWith(`.${f.host}`))) return;
+      i.image = pageImage((await p.text()).slice(0, 300_000));
+      if (i.image && !here.has(i.url)) late.push(i);
     } catch { /* it is asked again next time */ }
   }));
   const rows = keep.map((i) => db.prepare("INSERT INTO news(url,title,source,category,at,event_id,image) VALUES(?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET category=excluded.category, image=CASE WHEN excluded.image<>'' THEN excluded.image ELSE news.image END").bind(i.url, i.title, f.name, i.category ?? "Politics", i.at, i.event, i.image));
+  rows.push(...late.map((i) => db.prepare("UPDATE news SET image=? WHERE url=?").bind(i.image, i.url)));
   // Stories let in earlier that don't belong, unless staff chose to keep them.
   rows.push(...good.filter((i) => !i.event && !i.category).map((i) => db.prepare("DELETE FROM news WHERE url=? AND pinned=0 AND event_id IS NULL").bind(i.url)));
   rows.push(db.prepare("DELETE FROM news WHERE at<? AND pinned=0").bind(t - 30 * 86400));

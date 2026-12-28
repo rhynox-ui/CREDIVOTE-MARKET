@@ -7,6 +7,7 @@ Nigeria's prediction market. People trade Yes and No shares on elections, footba
 - **Questions are not public to create**: only wallets the owner lists.
 - **States**: one presidential question for each state and the FCT, opened together from Staff, Create.
 - **News**: headlines and links from Nigerian publishers, with pictures, tied to the questions they affect.
+- **Guide**: `/docs`, ten pages written in `src/web/docs.tsx`. Its examples use the trading maths itself.
 - **People**: comments, top holders, activity, profiles, leaderboards by day, week and month.
 
 ## Set up on Cloudflare

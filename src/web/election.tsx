@@ -60,7 +60,7 @@ export function StateMap() {
 /** One row a state: who leads, how sure people are, and how much was traded. */
 function StateRows({list}: {list: EventView[]}) {
   const {mode} = useApp();
-  return <ul className="states">{list.map((e) => { const v = view(e, mode), a = v.top[0]!, traded = v.volume > 0; return <li key={e.id}><Link to={`/q/${e.id}`}><span className="nm"><b>{e.state}</b><small>{traded ? `${a.m.label} leading` : "No trades yet"}</small></span><span className="mini yes">{money(mode, v.volume)}</span>{traded && <span className="mini lead">{pct(a.p)}</span>}</Link></li>; })}</ul>;
+  return <ul className="states">{list.map((e) => { const v = view(e, mode), a = v.top[0]!, traded = v.volume > 0; return <li key={e.id}><Link to={`/q/${e.id}`}><span className="nm"><b>{e.state}</b><small>{traded ? `${a.m.label} leading` : "No trades yet"}</small></span>{traded ? <><span className="mini yes">{money(mode, v.volume)}</span><span className="mini lead">{pct(a.p)}</span></> : <span className="gt" aria-hidden="true">›</span>}</Link></li>; })}</ul>;
 }
 const byTrade = (mode: Mode) => (a: EventView, b: EventView) => view(b, mode).volume - view(a, mode).volume || a.state.localeCompare(b.state);
 export function LiveStates() {
@@ -79,5 +79,5 @@ export function CandidatesPage() {
   const {events, mode} = useApp(), e = president(events, mode), st = events.filter((x) => x.state && shown(x, mode) && view(x, mode).volume > 0);
   return <><h1>Candidates</h1><p className="sub">The chance traders give each one to win the presidency, and the states where they lead. Other names on INEC's list are covered by "Another candidate".</p>
     <ul className="cands all">{rows(e, mode).map((c) => { const ahead = st.filter((x) => split(view(x, mode).top[0]!.m.label).name === c.name).map((x) => x.state).sort();
-      return <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} />{st.length > 0 && <small>{ahead.length ? `Leads in ${ahead.length}: ${ahead.join(", ")}` : "Not leading in any state yet"}</small>}</span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="btn main">{c.open ? "Trade" : "View"}</Link></>}</li>; })}</ul></>;
+      return <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} />{c.p !== null && <i className="meter"><i style={{width: `${c.p * 100}%`}} /></i>}{st.length > 0 && <small>{ahead.length ? `Leads in ${ahead.length}: ${ahead.join(", ")}` : "Not leading in any state yet"}</small>}</span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="btn main">{c.open ? "Trade" : "View"}</Link></>}</li>; })}</ul></>;
 }
