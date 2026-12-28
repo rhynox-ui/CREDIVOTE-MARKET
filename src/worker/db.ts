@@ -1,6 +1,8 @@
 export interface Env { DB: D1Database; ASSETS: Fetcher; LIMITER?: RateLimit; OWNER_WALLET?: string; RPC_URL?: string }
 
 const TABLES = [
+  // Photos staff add to questions, already made small in the browser. As base64 text.
+  `CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, token TEXT NOT NULL UNIQUE, balance INTEGER NOT NULL CHECK(balance>=0), granted INTEGER NOT NULL, daily_at INTEGER NOT NULL DEFAULT 0, ip TEXT, created_at INTEGER NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS users_ip ON users(ip)`,
   `CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL, source TEXT NOT NULL, closes_at INTEGER NOT NULL, multi INTEGER NOT NULL, keywords TEXT NOT NULL DEFAULT '', featured INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`,
@@ -32,7 +34,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, address TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
 
-const ADDED = ["events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN paused INTEGER NOT NULL DEFAULT 0"];
+const ADDED = ["events ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN paused INTEGER NOT NULL DEFAULT 0"];
 const ready = new WeakSet<object>();
 export async function ensureTables(db: D1Database) {
   if (ready.has(db)) return;

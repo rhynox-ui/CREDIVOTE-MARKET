@@ -585,3 +585,34 @@ test("a database that doesn't answer gives a clear message, and the page can try
   assert.equal(r.status, 500);
   assert.match((await r.json() as {error: string}).error, /server was slow/);
 });
+
+test("photos: staff can add, change and remove one; nothing but a real picture gets in", async () => {
+  const x = await app(), boss = await x.boss, jpg = "/9j/" + "A".repeat(200), data = (t: string, d: string) => `data:image/${t};base64,${d}`;
+  const q = (title: string, photo?: string) => x.call("staff/create", {title, rules: RULES, source: "INEC", category: "Politics", closesAt: now() + 9999, photo}, boss);
+  const get = (path: string) => worker.fetch(new Request(`https://x.test${path}`) as never, x.env);
+  const image = async (id: number) => (await x.call(`event/${id}?range=all&real=0`)).event.image as string;
+  for (const bad of [data("svg+xml", btoa("<svg onload=alert(1)>")), data("jpeg", btoa("<html><script>x</script>")), "http://a.test/x.jpg", "javascript:alert(1)", data("jpeg", "/9j/" + "A".repeat(450_001))]) assert.equal((await q("Will the bad photo be refused today?", bad)).status, 400, bad.slice(0, 30));
+  const {id} = await q("Will the photo show on the question?", data("jpeg", jpg)), one = await image(id);
+  assert.match(one, /^\/api\/photo\/[0-9a-f]{48}$/);
+  const r = await get(one);
+  assert.deepEqual([r.status, r.headers.get("content-type"), r.headers.get("x-content-type-options"), (await r.arrayBuffer()).byteLength], [200, "image/jpeg", "nosniff", 153]);
+  const page = await preview("<title>x</title><!--share-->", x.env, new URL(`https://x.test/q/${id}`));
+  assert.ok(page.includes(`og:image" content="https://x.test${one}"`));
+  // Changed: the old one is gone, and the log holds no picture data.
+  await x.call("staff/edit", {id, photo: data("jpeg", jpg)}, boss);
+  const two = await image(id);
+  assert.notEqual(two, one);
+  assert.equal((await get(one)).status, 404);
+  assert.equal((await get(two)).status, 200);
+  assert.ok(!JSON.stringify(await x.db.prepare("SELECT what FROM log").all()).includes("base64"));
+  await x.call("staff/edit", {id, photo: "https://pic.test/a.jpg"}, boss);
+  assert.equal(await image(id), "https://pic.test/a.jpg");
+  await x.call("staff/edit", {id, photo: ""}, boss);
+  assert.equal(await image(id), "");
+  assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM photos").first<{n: number}>())!.n, 0);
+  assert.equal(await image((await q("Is a question without a photo still fine?")).id), "");
+  // Only staff may send something that big, and only to these two places.
+  const send = (path: string, h: Record<string, string>) => worker.fetch(new Request(`https://x.test/api/${path}`, {method: "POST", body: "{}", headers: {"content-length": "300000", ...h}}) as never, x.env);
+  assert.equal((await send("staff/edit", {})).status, 401);
+  assert.equal((await (await send("comment", boss)).json() as {error: string}).error, "Too long.");
+});

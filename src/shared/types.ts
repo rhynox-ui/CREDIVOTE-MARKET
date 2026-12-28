@@ -12,7 +12,7 @@ export interface MarketView {
 export interface EventView {
   id: number; title: string; category: Category; icon: string; rules: string; source: string;
   closesAt: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean; /** Buying is stopped for now. Selling still works. */ paused: boolean;
-  keywords: string; state: string; markets: MarketView[];
+  keywords: string; state: string; /** A photo staff added, or empty. */ image: string; markets: MarketView[];
 }
 export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null; image: string }
 /** The top of the home page, written by staff. */

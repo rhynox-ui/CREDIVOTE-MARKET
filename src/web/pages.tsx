@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {CATEGORIES, type Act, type EventView, type Leader, type Profile} from "../shared/types.ts";
 import {ago, api, date, pct, pts, store, usd, type EventPage, type Me} from "./api.ts";
-import {Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
+import {Ico, Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
 import {ElectionHome, StatsBar, VoteNav} from "./election.tsx";
 import {Deck} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
@@ -109,7 +109,7 @@ export function Question({id}: {id: number}) {
   const near = events.filter((x) => x.id !== e.id && isOpen(x) && x.category === e.category && (mode === "points" || x.markets.some((y) => y.chain))).sort((a, b) => +(!!b.state === !!e.state) - +(!!a.state === !!e.state) || view(b, mode).volume - view(a, mode).volume).slice(0, 4);
   const objectable = mode === "usdc" ? e.markets.filter((x) => x.chain && x.chain.proposed && x.chain.round === 0 && x.chain.readyAt > hours) : [];
   return <div className="q">
-    <header className="qh"><span className="ico">{e.icon || "🗳️"}</span><div><p className="tag">{e.category}</p><h1>{e.title}</h1><p className="mute">{money(mode, v.volume)} traded · {open ? `closes ${date(e.closesAt, true)}` : e.done ? "finished" : "closed, waiting for the result"}</p></div>
+    <header className="qh">{e.image ? <img className="qpic" src={e.image} alt="" referrerPolicy="no-referrer" onError={(x) => { x.currentTarget.hidden = true; }} /> : <Ico e={e} />}<div><p className="tag">{e.category}</p><h1>{e.title}</h1><p className="mute">{money(mode, v.volume)} traded · {open ? `closes ${date(e.closesAt, true)}` : e.done ? "finished" : "closed, waiting for the result"}</p></div>
       <Star id={e.id} /><button className="btn line" onClick={() => { const data = {title: e.title, url: `${location.origin}/q/${e.id}`}; if (navigator.share) void navigator.share(data).catch(() => {}); else void navigator.clipboard.writeText(data.url).then(() => toast("Link copied.")); }}>Share</button></header>
     <div className="qm">
       {!e.multi && <p className="chance">{pct(v.ms[0]!.p)} <small>chance of Yes</small> <Change v={v.ms[0]!.change} /></p>}

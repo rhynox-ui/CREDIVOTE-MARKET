@@ -62,6 +62,22 @@ const str = (v: unknown, min: number, max: number, what: string) => {
   return s;
 };
 
+export const PHOTO = 450_000;
+/** Takes the photo a staff member sent: a small picture as data, or a link. Gives the address to show and what to save with the question. */
+export function photo(db: D1Database, v: unknown): {image: string; save: D1PreparedStatement[]} {
+  const s = String(v ?? "").trim();
+  if (!s) return {image: "", save: []};
+  if (/^https:\/\/[^\s"'<>]{4,495}$/.test(s)) return {image: s, save: []};
+  const m = /^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(s);
+  if (!m) throw new Bad("That photo can't be used. Choose a JPG, PNG or WebP picture.");
+  if (m[1]!.length > PHOTO) throw new Bad("That photo is too big.");
+  // What the file really is, whatever it says it is.
+  const d = m[1]!, type = d.startsWith("/9j/") ? "image/jpeg" : d.startsWith("iVBORw0KGgo") ? "image/png" : /^UklGR.{6}XRUJQ/.test(d) ? "image/webp" : "";
+  if (!type) throw new Bad("That file is not a photo.");
+  const id = random();
+  return {image: `/api/photo/${id}`, save: [db.prepare("INSERT INTO photos VALUES(?,?,?,?)").bind(id, type, d, now())]};
+}
+
 /** With several answers each starts at an equal chance instead of 50%. */
 async function pool(db: D1Database, answers: number) {
   const seed = Math.round(Number((await settings(db)).seed) * 1e6), p = answers ? 1 / answers : 0.5;
@@ -97,13 +113,14 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
   if (twin) throw new Bad(`This question is already posted: "${twin.title}"`);
   const near = b.sure === true ? undefined : live.find((x) => alike(x.title, title) === "near");
   if (near) throw new Bad(`This looks like one that is already posted: "${near.title}"`, 409);
-  const multi = labels.length > 0, {y, n} = await pool(db, labels.length);
-  const e = await db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10
+  const pic = photo(db, b.photo), multi = labels.length > 0, {y, n} = await pool(db, labels.length);
+  const e = await db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,image) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11
     WHERE NOT EXISTS (SELECT 1 FROM events WHERE title=?1 COLLATE NOCASE AND done=0 AND hidden=0) RETURNING id`)
-    .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t).first<{id: number}>();
+    .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t, pic.image).first<{id: number}>();
   // Two people pressed Publish at the same moment.
   if (!e) throw new Bad("This question is already posted.");
   await db.batch([
+    ...pic.save,
     ...(multi ? labels : [""]).map((l) => db.prepare("INSERT INTO markets(event_id,label,y,n) VALUES(?,?,?,?)").bind(e!.id, l, y, n)),
     db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT id,0,?,n*1.0/(y+n) FROM markets WHERE event_id=?").bind(t, e!.id),
     note(db, who, `Opened: ${title}`),
@@ -121,6 +138,11 @@ export async function editEvent(db: D1Database, who: Staff, id: number, b: Recor
   if (typeof b.paused === "boolean") {
     if (e.chain && !who.owner) throw new Bad("This one is open in USDC. Only the owner can pause it.", 403);
     q.push(db.prepare("UPDATE events SET paused=? WHERE id=?").bind(+b.paused, id));
+  }
+  if (typeof b.photo === "string") {
+    const pic = photo(db, b.photo);
+    q.push(db.prepare("DELETE FROM photos WHERE '/api/photo/'||id=(SELECT image FROM events WHERE id=?)").bind(id), ...pic.save, db.prepare("UPDATE events SET image=? WHERE id=?").bind(pic.image, id));
+    b = {...b, photo: pic.image ? "new" : "removed"};
   }
   if (typeof b.keywords === "string") q.push(db.prepare("UPDATE events SET keywords=? WHERE id=?").bind(b.keywords.slice(0, 400), id));
   if (b.close === true) {

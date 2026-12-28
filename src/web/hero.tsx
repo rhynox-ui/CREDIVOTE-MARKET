@@ -3,7 +3,7 @@ import {useEffect, useRef, useState, type ReactNode} from "react";
 import type {Banner, EventView} from "../shared/types.ts";
 import {VOTING} from "../shared/types.ts";
 import {api, date, pct, type EventPage} from "./api.ts";
-import {Chart, COLORS, isOpen, Link, money, useApp, useLoad, view} from "./ui.tsx";
+import {Ico, Chart, COLORS, isOpen, Link, money, useApp, useLoad, view} from "./ui.tsx";
 
 /** The last word is in light green, as in "Predict. Stake. Win." */
 function Title({t}: {t: string}) {
@@ -46,7 +46,7 @@ function Lines({e}: {e: EventView}) {
 function Spot({e, wide, near}: {e: EventView; wide: boolean; near: boolean}) {
   const {mode} = useApp(), v = view(e, mode), first = v.ms[0]!, to = `/q/${e.id}`;
   const rows = e.multi ? v.top.slice(0, wide ? 3 : 2).map(({m, p}) => ({k: m.label, p, to: `${to}?m=${m.id}&side=yes`, no: false})) : [{k: "Yes", p: first.p, to: `${to}?m=${first.m.id}&side=yes`, no: false}, {k: "No", p: 1 - first.p, to: `${to}?m=${first.m.id}&side=no`, no: true}];
-  return <article className={wide ? "spot wide" : "spot"}><div>{wide && <small>{e.category} · Closes {date(e.closesAt)}</small>}<Link to={to}><h3>{e.icon} {e.title}</h3></Link>
+  return <article className={wide ? "spot wide" : "spot"}><div>{wide && <small>{e.category} · Closes {date(e.closesAt)}</small>}<Link to={to} className={e.image ? "with" : ""}>{e.image && <Ico e={e} />}<h3>{!e.image && `${e.icon} `}{e.title}</h3></Link>
     <ul>{rows.map((r) => <li key={r.k} className={r.no ? "neg" : ""}><span>{r.k}<i style={{width: `${Math.max(1, r.p * 100)}%`}} /></span><Link to={r.to} aria-label={`${r.k}, ${pct(r.p)}`}>{pct(r.p)}</Link></li>)}</ul>
     <small>{money(mode, v.volume)} traded</small></div>{wide && <div>{near && <Lines e={e} />}</div>}</article>;
 }

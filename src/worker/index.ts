@@ -8,7 +8,7 @@ import * as points from "./points.ts";
 import * as staff from "./staff.ts";
 
 type Req = Request & {cf?: {country?: string}};
-interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; paused: number; keywords: string; state: string }
+interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; paused: number; keywords: string; state: string; image: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
 const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily), focus: s.focus});
@@ -29,7 +29,7 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
     const start = mine.length > 1 ? 1 / mine.length : 0.5;
     return {
       id: e.id, title: e.title, category: e.category, icon: e.icon, rules: e.rules, source: e.source, closesAt: e.closes_at, createdAt: e.created_at,
-      multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, paused: !!e.paused, keywords: e.keywords, state: e.state,
+      multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, paused: !!e.paused, keywords: e.keywords, state: e.state, image: e.image,
       markets: mine.map((m) => {
         const chain = m.chain ? JSON.parse(m.chain) as ChainState : null, p = price(m.y, m.n), cp = chain ? price(chain.yes, chain.no) : null;
         const cwas = was.get(`${m.id}:1`);
@@ -105,7 +105,9 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
   if (post) {
     front = null;
     if (env.LIMITER && !(await env.LIMITER.limit({key: ip})).success) throw new Bad("Slow down a little and try again.", 429);
-    if (Number(req.headers.get("content-length") ?? 0) > 20_000) throw new Bad("Too long.");
+    // Only staff may send something as big as a photo.
+    const big = Number(req.headers.get("content-length") ?? 0) > 20_000;
+    if (big && !(/^staff\/(create|edit)$/.test(path) && Number(req.headers.get("content-length")) < staff.PHOTO + 20_000 && await staff.staff(env, req.headers.get("x-staff"), "creator"))) throw new Bad("Too long.");
     b = await req.json<Record<string, unknown>>().catch(() => ({}));
     if (!b || typeof b !== "object" || Array.isArray(b)) throw new Bad("Bad request.");
   } else if (req.method !== "GET") throw new Bad("Not found.", 404);
@@ -186,6 +188,7 @@ const html = (s: string) => s.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&l
 const ABOUT = "Who will win Nigeria's 2027 elections? Back your candidate, state by state, and see what everyone else thinks. A prediction market, not a real vote.";
 /** The site's page with the question's own title, so a link sent on WhatsApp or X shows what it is about. */
 export async function preview(page: string, env: Env, url: URL) {
+  let share = `${url.origin}/share.jpg`, size = `<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">`;
   let title = "Credivote Market", about = ABOUT;
   const id = Number(/^\/q\/(\d{1,12})$/.exec(url.pathname)?.[1]);
   if (id) {
@@ -194,10 +197,11 @@ export async function preview(page: string, env: Env, url: URL) {
     if (e) {
       const top = [...e.markets].sort((a, b) => b.p - a.p), say = (m: (typeof top)[number]) => `${m.label || "Yes"} ${Math.round(m.p * 100)}%`;
       title = e.title;
+      if (e.image) { share = e.image.startsWith("/") ? url.origin + e.image : e.image; size = ""; }
       about = e.done ? `Result: ${e.multi ? e.markets.find((m) => m.result === 1)?.label ?? "void" : ["", "Yes", "No", "Void"][e.markets[0]!.result]}.` : `${top.slice(0, 3).map(say).join(" · ")}. What do you think? Trade with free points on Credivote Market.`;
     }
   }
-  const tag = `<meta property="og:title" content="${html(title)}"><meta property="og:description" content="${html(about)}"><meta name="twitter:site" content="@Creditvote"><meta property="og:type" content="website"><meta property="og:url" content="${html(url.origin + url.pathname)}"><meta property="og:image" content="${url.origin}/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`;
+  const tag = `<meta property="og:title" content="${html(title)}"><meta property="og:description" content="${html(about)}"><meta name="twitter:site" content="@Creditvote"><meta property="og:type" content="website"><meta property="og:url" content="${html(url.origin + url.pathname)}"><meta property="og:image" content="${html(share)}">${size}<meta name="twitter:card" content="summary_large_image">`;
   return page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(title)}${id && title !== "Credivote Market" ? " | Credivote Market" : ""}</title>`).replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${html(about)}">`).replace("<!--share-->", () => tag);
 }
 
@@ -222,6 +226,12 @@ export default {
       ctx?.waitUntil(work);
       headers.set("cache-control", "no-cache");
       return new Response(readable, {headers});
+    }
+    const shot = /^\/api\/photo\/([0-9a-f]{48})$/.exec(url.pathname)?.[1];
+    if (shot && req.method === "GET") {
+      const p = await env.DB.prepare("SELECT type, data FROM photos WHERE id=?").bind(shot).first<{type: string; data: string}>().catch(() => null);
+      if (!p) return new Response("Not found", {status: 404, headers: {"cache-control": "no-store"}});
+      return new Response(Uint8Array.from(atob(p.data), (c) => c.charCodeAt(0)), {headers: {"content-type": p.type, "cache-control": "public, max-age=31536000, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'"}});
     }
     try {
       return new Response(JSON.stringify(await api(req as unknown as Req, env, url)), {headers: HEADERS});
