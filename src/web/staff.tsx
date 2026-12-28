@@ -4,7 +4,7 @@ import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATE
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
-import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
+import {isOpen, Link, RESULT, Part, useApp, useBusy, useLoad} from "./ui.tsx";
 import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, read, usdcOf, tokenOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
 
@@ -15,11 +15,11 @@ export default function Staff() {
     <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>
     <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
   const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
-  const tabs = [s.creator && ["create", "Create"], s.creator && config.focus === "all" && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["money", "Money"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
+  const tabs = [s.creator && ["create", "Create"], s.creator && config.focus === "all" && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["money", "Withdraw & pause"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
   const now = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0], p = {d, load: desk.load};
   return <><header className="h"><h1>Staff</h1><span className="mute">Signed in: {s.name}</span></header>
     <nav className="cats">{tabs.map(([k, t]) => <button key={k} className={k === now ? "on" : ""} onClick={() => setTab(k)}>{t}</button>)}</nav>
-    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : now === "front" ? <FrontDesk {...p} /> : now === "money" ? <Money {...p} /> : <Dev {...p} />}</>;
+    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : now === "front" ? <FrontDesk {...p} /> : now === "money" ? <Money {...p} /> : <Dev {...p} money={() => { setTab("money"); scrollTo(0, 0); }} />}</>;
 }
 type P = {d: Desk; load: () => Promise<void>};
 
@@ -197,7 +197,7 @@ function Bars({s}: {s: Stats["series"]}) {
     <p className="ends"><span>{day(s[0]!.day)}</span><span>{day(s.at(-1)!.day)}</span></p></div>;
 }
 
-function Dev({load}: P) {
+function Dev({load, money}: P & {money: () => void}) {
   const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), st = useLoad(() => api<Stats>("staff/stats"), [], 60_000), [v, setV] = useState<Record<string, string>>({}), [who, setWho] = useState({address: "", name: "", creator: true, approver: false});
   const c = useLoad(async () => { if (!config.contract) return null; const r = <T,>(f: string) => read<T>(config.chainId, config.contract, f); const [vault, owner, treasury, paused, cap, deposit, fees, need, judges] = await Promise.all([r<string>("vault"), r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("marketCap"), r<bigint>("objectionDeposit"), r<bigint>("feesReady"), r<bigint>("approvals"), r<string[]>("getApprovers")]); return {need: Number(need), judges, vault, owner, treasury, paused, cap, deposit, fees, held: await usdcOf(config.chainId, vault)}; }, [config.contract, config.chainId], 30_000);
   if (!st.d) return <p className="empty">{st.err || "Loading…"}</p>;
@@ -228,7 +228,7 @@ function Dev({load}: P) {
       {c.d ? <><dl className="facts"><dt>Owner</dt><dd>{short(c.d.owner)}</dd><dt>Fees go to</dt><dd>{short(c.d.treasury)}</dd><dt>Decides results</dt><dd>{c.d.judges.map(short).join(", ")}{c.d.judges.length > 1 && ` (${c.d.need} must agree)`}</dd><dt>Most money per question</dt><dd>{usd(Number(c.d.cap))}</dd><dt>Objection deposit</dt><dd>{usd(Number(c.d.deposit))}</dd><dt>USDC in the vault</dt><dd>{usd(Number(c.d.held))}</dd><dt>Vault</dt><dd><a href={`${SCAN}/address/${c.d.vault}`} target="_blank" rel="noopener noreferrer">{short(c.d.vault)}</a></dd></dl>
         <div className="chips"><button disabled={!!busy} onClick={() => { const a = prompt("Most USDC one question may hold", String(Number(c.d!.cap) / 1e6)), b = a && prompt("Objection deposit in USDC", String(Number(c.d!.deposit) / 1e6)); if (a && b && Number(a) > 0 && Number(b) >= 0) void tx("setLimits", [BigInt(Math.round(Number(a) * 1e6)), BigInt(Math.round(Number(b) * 1e6))], "Limits saved."); }}>Change limits</button>
           {c.d.judges.length > 1 && <button disabled={!!busy} onClick={() => { const n = Number(prompt("How many approvers must agree?", String(c.d!.need))); if (Number.isInteger(n) && n > 0 && n <= c.d!.judges.length) void tx("setApprovals", [BigInt(n)], "Saved."); }}>Approvers who must agree</button>}</div>
-        <p className="mute">Withdrawals and pause are in the Money tab.</p></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
+        <p><button className="btn main" onClick={money}>Withdraw or pause</button></p></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
       <p><button className={s.real === "1" ? "btn line" : "btn main"} disabled={!!busy} onClick={() => (s.real === "1" || confirm("This shows REAL MONEY trading to everyone. Has a lawyer cleared it and has the contract been checked by an outside auditor?")) && void save({real: s.real === "1" ? "0" : "1"}, s.real === "1" ? "The USDC side is hidden." : "The USDC side is live.")}>{s.real === "1" ? "Hide the USDC side" : "Show the USDC side to everyone"}</button></p>
       <p className="mute">The source code is not published. Basescan shows only the compiled code.</p></>}</section>
     <section><h2>What staff did</h2><ul className="log">{st.d.log.map((l, i) => <li key={i}>{l.what} <small>{short(l.address)} · {ago(l.at)}</small></li>)}</ul></section>
@@ -262,7 +262,7 @@ function Money({d, load}: P) {
       {any && <button disabled={!!busy} onClick={() => void halt(false)}>{busy || "Resume everything"}</button>}</div></section>
     {!config.contract ? <section><h2>Withdraw</h2><p className="empty">Withdrawals open here once the contract is deployed. You do that in Dev.</p></section> : !x ? <p className="empty">{c.err || "Reading the contract…"}</p> : <>
       {notOwner && <p className="warn">Connect the owner wallet {short(x.owner)} to withdraw.</p>}
-      <section><h2>Fees</h2><p><b className="big">{usd(x.fees)}</b> ready. Goes to {short(x.treasury)}.</p><div className="chips">
+      <section><h2>Fees</h2><p><b className="big">{usd(x.fees)}</b> ready. All of it goes to {short(x.treasury)} in one go.</p><div className="chips">
         <button disabled={!!busy || !x.fees} onClick={() => tx("sendFees", [], "Fees sent to your fee wallet.")}>Withdraw fees</button>
         <button disabled={!!busy} onClick={() => { const a = prompt("Wallet that receives the fees (0x…)", x.treasury)?.trim(); if (a && good(a)) void tx("setTreasury", [a], "Fees now go there."); else if (a) toast("That is not a wallet address."); }}>Change fee wallet</button></div></section>
       <section><h2>Starting money</h2><p className="mute">What is left of the money that opened a question. It returns to the wallet that put it in, after the question ends.</p>
@@ -274,6 +274,7 @@ function Money({d, load}: P) {
           await write(config.chainId, config.contract, "rescue", [token, f.to, amount]); setF({to: "", amount: "", token: ""}); toast("Sent."); await c.load(); }); }}>
           <label>Send to<input value={f.to} onChange={(e) => setF({...f, to: e.target.value.trim()})} placeholder="0x…" /></label>
           <div className="two"><label>Amount in USDC<input inputMode="decimal" value={f.amount} disabled={!!f.token} onChange={(e) => setF({...f, amount: e.target.value})} placeholder={String(Number(x.spare) / 1e6)} /></label><label>Or another token's address<input value={f.token} onChange={(e) => setF({...f, token: e.target.value.trim()})} placeholder="0x… sends all of it" /></label></div>
+          <div className="chips"><Part all={Number(x.spare)} off={!!f.token} set={(amount) => setF({...f, amount})} /></div>
           <button className="btn main" disabled={!!busy || !good(f.to) || (f.token ? !good(f.token) : raw <= 0n || raw > x.spare)}>{busy || "Send"}</button></form></section>
       <section><h2>Users' money</h2><p><b className="big">{usd(x.held)}</b> in the vault.</p><p className="mute">Nobody can withdraw this, us included. The vault pays only whoever holds the shares. If something goes wrong: pause buying, then close the question and choose Void in Results. Every share then pays $0.50, and people collect it themselves.</p></section></>}
   </div>;

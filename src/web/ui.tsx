@@ -99,6 +99,8 @@ export function view(e: EventView, mode: Mode) {
   const ms = e.markets.map((m) => ({m, p: real ? m.cp ?? 0 : m.p, change: real ? m.cchange : m.change, volume: real ? m.chain?.volume ?? 0 : m.volume}));
   return {ms, volume: ms.reduce((a, b) => a + b.volume, 0), top: [...ms].sort((a, b) => b.p - a.p)};
 }
+/** 25%, 50% and Max of what there is. `all` counts in millionths, and rounds down so it is never more than there is. */
+export const Part = ({all, set, off = false}: {all: number; set: (v: string) => void; off?: boolean}) => <>{([[25, "25%"], [50, "50%"], [100, "Max"]] as const).map(([p, t]) => <button type="button" key={t} disabled={off || all <= 0} onClick={() => set(String(Math.floor(all * p / 100) / 1e6))}>{t}</button>)}</>;
 export const isOpen = (e: EventView) => !e.done && e.closesAt > Date.now() / 1000;
 export function Change({v}: {v: number}) {
   const n = Math.round(v * 100);

@@ -41,6 +41,11 @@ Owner deploys both from Staff, Dev (two confirmations).
 
 `fee = shares x rate x price x (1 - price)`, on buying and selling. No fee on winnings. Defaults: Politics 4%, Economy 4%, Sports 5%, Culture 5%, Crypto 7%. The contract never allows more than 10%, and an open question keeps its rate.
 
+## Deployed on Base
+
+- CredivoteMarket: [`0x51b453184d654c2e0f2fef9a89c7b8727862d3f1`](https://basescan.org/address/0x51b453184d654c2e0f2fef9a89c7b8727862d3f1)
+- Vault (Gnosis Conditional Tokens): [`0xFbDfa3C18dFae528CB0e4A91705310B864D41298`](https://basescan.org/address/0xFbDfa3C18dFae528CB0e4A91705310B864D41298)
+
 ## What the owner can and can't do on the contract
 
 Can: decide results, list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, choose the fee wallet, and send back tokens that reached the market contract by mistake.

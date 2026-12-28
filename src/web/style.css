@@ -104,3 +104,4 @@ main>section.market{margin-top:22px}.market>.h h2{font-size:1.45rem;font-weight:
 .oops{text-align:center;padding:18vh 20px;display:grid;gap:12px;justify-items:center}
 .form,.note,.desk>li{grid-template-columns:minmax(0,1fr)}.form>*{min-width:0}.form .btn{white-space:normal;max-width:100%}
 @media(max-width:340px){.btn{white-space:normal;max-width:100%}}
+.dev p,.dev li,.dev dd,.dev small,.dev td,.dev a,.desk p,.desk b{overflow-wrap:anywhere}

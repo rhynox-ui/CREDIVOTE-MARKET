@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {buy, sell} from "../shared/math.ts";
 import type {EventView, MarketView} from "../shared/types.ts";
 import {api, pct, store, type Me} from "./api.ts";
-import {isOpen, Link, LOW_ETH, money, useApp, useBusy, useLoad} from "./ui.tsx";
+import {isOpen, Link, LOW_ETH, money, Part, useApp, useBusy, useLoad} from "./ui.tsx";
 import {buyUsdc, ethOf, read, sellUsdc, usdcOf} from "./wallet.ts";
 
 export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView; side: boolean; setSide: (y: boolean) => void; after: () => void}) {
@@ -41,7 +41,7 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
     <div className="tabs">{[true, false].map((b) => <button key={String(b)} className={buying === b ? "on" : ""} onClick={() => setBuying(b)}>{b ? "Buy" : "Sell"}</button>)}</div>
     <div className="pair"><button className={`btn yes ${side ? "on" : ""}`} aria-pressed={side} onClick={() => setSide(true)}>Yes {pct(p)}</button><button className={`btn no ${side ? "" : "on"}`} aria-pressed={!side} onClick={() => setSide(false)}>No {pct(1 - p)}</button></div>
     <label>{buying ? "Amount" : "Shares to sell"}<span className="field"><input inputMode="decimal" placeholder="0" value={text} onChange={(x) => setText(x.target.value.replace(",", ".").replace(/[^\d.]/g, ""))} /><em>{buying ? (real ? "USDC" : "pts") : "shares"}</em></span></label>
-    <div className="chips">{(buying ? [10, 50, 100] : []).map((x) => <button key={x} onClick={() => setText(String(x))}>{x}</button>)}{signedIn && <>{!buying && <button onClick={() => setText(String(most / 2e6))}>Half</button>}<button onClick={() => setText(String(most / 1e6))}>Max</button></>}</div>
+    <div className="chips">{(buying && !signedIn ? [10, 50, 100] : []).map((x) => <button key={x} onClick={() => setText(String(x))}>{x}</button>)}{signedIn && <Part all={most} set={setText} />}</div>
     {signedIn && <p className="row"><span>You have</span><b>{buying ? money(mode, most) : `${(most / 1e6).toLocaleString("en", {maximumFractionDigits: 2})} shares`}</b></p>}
     {amount > 0 && get > 0 && <>
       <p className="row"><span>Average price</span><b>{(avg * 100).toFixed(1)}{real ? "¢" : " / 100"}</b></p>
