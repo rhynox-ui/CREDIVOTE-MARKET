@@ -10,7 +10,7 @@ type Req = Request & {cf?: {country?: string}};
 interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; keywords: string; state: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
-const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily), signin: s.signin});
+const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily)});
 const config = async (db: D1Database, country = "") => configOf(await settings(db), country);
 
 export async function events(db: D1Database, where = "e.hidden=0", ...args: (number | string)[]): Promise<EventView[]> {

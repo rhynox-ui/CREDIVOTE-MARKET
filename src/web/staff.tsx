@@ -4,15 +4,15 @@ import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATE
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
-import {isOpen, Link, RESULT, signLabel, useApp, useBusy, useLoad} from "./ui.tsx";
+import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
 import {deploy, openOnBase, read, usdcOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
 
 export default function Staff() {
-  const {me, ask, config} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
+  const {me, ask} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
   if (!desk.d) return <><h1>Staff</h1><p className="sub">Only for wallets the owner has added.</p>
     {me?.wallet && !me.staff ? <p className="note">{short(me.wallet)} is not on the staff list. Ask the owner to add it, or connect the right wallet.</p> : null}
-    <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : signLabel(config)}</button>
+    <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>
     <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
   const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
   const tabs = [s.creator && ["create", "Create"], s.creator && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
@@ -193,7 +193,7 @@ function Dev({load}: P) {
   const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), st = useLoad(() => api<Stats>("staff/stats"), [], 60_000), [v, setV] = useState<Record<string, string>>({}), [who, setWho] = useState({address: "", name: "", creator: true, approver: false});
   const c = useLoad(async () => { if (!config.contract) return null; const r = <T,>(f: string) => read<T>(config.chainId, config.contract, f); const [vault, owner, treasury, paused, cap, deposit, fees] = await Promise.all([r<string>("vault"), r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("marketCap"), r<bigint>("objectionDeposit"), r<bigint>("feesReady")]); return {vault, owner, treasury, paused, cap, deposit, fees, held: await usdcOf(config.chainId, vault)}; }, [config.contract, config.chainId], 30_000);
   if (!st.d) return <p className="empty">{st.err || "Loading…"}</p>;
-  const {total: t, settings: s} = st.d, val = (k: string) => v[k] ?? s[k]!, dirty = Object.keys(v).filter((k) => k !== "signin" && v[k] !== s[k]);
+  const {total: t, settings: s} = st.d, val = (k: string) => v[k] ?? s[k]!, dirty = Object.keys(v).filter((k) => v[k] !== s[k]);
   const all = async (m: string) => { toast(m); await Promise.all([st.load(), load(), reload(), c.load()]); };
   const save = (b: Record<string, string>, m = "Saved.") => run("Saving…", async () => { await api("staff/settings", b); setV({}); await all(m); });
   const tx = (f: string, a: unknown[], m: string) => wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, f, a); await all(m); }) : ask("wallet");
@@ -208,10 +208,6 @@ function Dev({load}: P) {
     <section><h2>Free points</h2><div className="two">{input("start", "Points when joining")}{input("daily", "Points each day")}{input("seed", "Depth of new questions", "Higher: prices move less with each trade")}{input("approvals", "Approvers who must agree", "For points only. USDC always needs 2")}{input("blocked", "Countries without USDC", "Two-letter codes with commas, no spaces. Ask your lawyer")}</div>
       {dirty.length > 0 && <button className="btn main" disabled={!!busy} onClick={() => save(Object.fromEntries(dirty.map((k) => [k, v[k]!])))}>{busy || "Save changes"}</button>}
       <button className="btn line" disabled={!!busy} onClick={() => save({paused: s.paused === "1" ? "0" : "1"}, s.paused === "1" ? "Points trading is on." : "Points trading is paused.")}>{s.paused === "1" ? "Resume points trading" : "Pause points trading"}</button></section>
-    <section><h2>Google and email sign-in {s.signin ? <span className="tag">On</span> : <span className="tag">Off</span>}</h2><p className="mute">Each person who signs in this way gets a wallet of their own on Base. Coinbase guards the keys, not us. It needs a free project:</p>
-      <ol className="mute"><li>Sign up at <a href="https://portal.cdp.coinbase.com" target="_blank" rel="noopener noreferrer">portal.cdp.coinbase.com</a> and make a project.</li><li>In its wallet settings, under Domains, add {location.origin}. Under Authentication, check that email and Google are on.</li><li>Copy the Project ID and paste it here. It is public. Never paste an API key or a secret.</li></ol>
-      <label>Project ID<input value={val("signin")} placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" onChange={(e) => setV({...v, signin: e.target.value.trim()})} /></label>
-      {v.signin !== undefined && v.signin !== s.signin && <button className="btn main" disabled={!!busy} onClick={() => save({signin: v.signin!}, v.signin ? "Google and email sign-in is on." : "Google and email sign-in is off.")}>{busy || (v.signin ? "Turn on" : "Turn off")}</button>}</section>
     <section><h2>Staff</h2><p className="mute">Creators can open questions. Approvers decide results. For USDC they must also be added on the contract, which asks for your wallet.</p>
       <ul className="desk">{st.d.people.map((p) => <li key={p.address}><b>{p.name}</b> <span className="mute">{short(p.address)} · {[p.creator && "creator", p.approver && "approver"].filter(Boolean).join(", ") || "removed"}</span><div className="chips"><button onClick={() => setWho({address: p.address, name: p.name, creator: !!p.creator, approver: !!p.approver})}>Change</button>
         {config.contract && <><button disabled={!!busy} onClick={() => tx("setCreator", [p.address, !!p.creator], p.creator ? "Can open USDC questions." : "Can no longer open USDC questions.")}>{p.creator ? "Allow" : "Remove"} creator on Base</button><button disabled={!!busy} onClick={() => tx("setApprover", [p.address, !!p.approver], p.approver ? "Approver in 48 hours." : "No longer an approver on Base.")}>{p.approver ? "Add" : "Remove"} approver on Base</button></>}</div></li>)}</ul>

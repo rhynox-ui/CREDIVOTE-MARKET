@@ -4,7 +4,7 @@ Nigeria's prediction market. People trade Yes and No shares on football, the nai
 
 - **Home page words**: staff change the banners and countdown in Staff, Home page.
 
-- **Free points**: no money value. Sign in with Google, email or a wallet, or join with only a name.
+- **Free points**: no money value. Sign in with a wallet, or join with only a name.
 - **USDC on Base**: the money sits in [Gnosis Conditional Tokens](https://github.com/gnosis/conditional-tokens-contracts), the audited vault Polymarket also uses, unchanged. Hidden until the owner turns it on.
 - **Questions are not public to create**: only wallets the owner lists.
 - **States**: one presidential question for each state and the FCT, opened together from Staff, Create.
@@ -19,9 +19,8 @@ Nigeria's prediction market. People trade Yes and No shares on football, the nai
 3. Settings, Variables: add `OWNER_WALLET` with the owner's wallet address (0x...). Until it is set nobody can sign in as staff.
 4. Optional secret `RPC_URL`: your own Base RPC address. Without it the public one is used.
 5. Open the site in a wallet browser, tap Connect wallet, then Menu, Staff.
-6. Optional, Google and email sign-in: make a free project at portal.cdp.coinbase.com, add the site's address under its allowed domains, and paste the public Project ID in Staff, Dev. Each person then gets a wallet of their own (Coinbase Embedded Wallets). Empty field: only wallet sign-in is shown.
 
-There is no private key anywhere in this project. Every payment is made by a person from their own wallet. For Google and email accounts Coinbase guards the key and signs for the signed-in person; our server never takes part.
+There is no private key anywhere in this project. Every payment is confirmed by a person in their own wallet.
 
 ## How a result is decided
 

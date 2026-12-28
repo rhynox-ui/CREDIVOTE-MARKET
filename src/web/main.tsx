@@ -6,8 +6,8 @@ import {api, pts, store, type Home as Data, type Me} from "./api.ts";
 import {ActivityPage, Home, Leaders, NewsPage, Portfolio, ProfilePage, Question, Terms} from "./pages.tsx";
 import {VoteClock} from "./hero.tsx";
 import {CandidatesPage, ElectionsPage, StatesPage} from "./election.tsx";
-import {AccountSheet, connected, Menu, Ctx, enter, Link, Logo, Sheet, useApp, useBusy, useLoad, WalletSheet, type App, type Ask, type Mode} from "./ui.tsx";
-import {chain, connect, disconnect, isPersonal, PERSONAL, resume, say, sign} from "./wallet.ts";
+import {AccountSheet, connected, Menu, Ctx, Link, Logo, Sheet, useApp, useBusy, useLoad, WalletSheet, type App, type Ask, type Mode} from "./ui.tsx";
+import {chain, connect, disconnect, resume, sign} from "./wallet.ts";
 import {loginText} from "../shared/types.ts";
 import {short} from "./api.ts";
 import "./style.css";
@@ -19,7 +19,7 @@ function Join({close, setMe, start}: {close: () => void; setMe: (m: Me) => void;
   const [name, setName] = useState(""), [busy, run] = useBusy();
   return <Sheet title={`${start.toLocaleString("en")} free points`} close={close}><form onSubmit={(e) => { e.preventDefault(); void run("Joining…", async () => { store.set("cv.user", (await api<{token: string}>("join", {name})).token); setMe(await api<Me>("me")); close(); }); }}>
     <label>Pick a name for the leaderboard<span className="field"><input autoFocus maxLength={20} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sabi Trader" /></span></label>
-    <button className="btn main wide" disabled={!!busy || name.trim().length < 3}>{busy || "Start"}</button><p className="mute">No email, no wallet, no money. Points can't be cashed out. The account stays on this phone until you sign in or connect a wallet. By joining you accept the <a href="/terms">terms</a>.</p></form></Sheet>;
+    <button className="btn main wide" disabled={!!busy || name.trim().length < 3}>{busy || "Start"}</button><p className="mute">No email, no wallet, no money. Points can't be cashed out. The account stays on this phone until you connect a wallet. By joining you accept the <a href="/terms">terms</a>.</p></form></Sheet>;
 }
 function Search({close}: {close: () => void}) {
   const {events} = useApp(), [q, setQ] = useState(""), w = q.trim().toLowerCase();
@@ -38,13 +38,12 @@ let first: Data | null = null, shell = "";
 
 function Root() {
   const home = useLoad(() => api<Data>("home"), [], 30_000, first), [me, setMe] = useState<Me | null>(null), [url, setUrl] = useState(location.pathname + location.search);
-  const [saved, setSaved] = useState<Mode>(store.get("cv.mode") === "usdc" ? "usdc" : "points"), [sheet, ask] = useState<Ask>(null), [saved_, setMine] = useState<number[]>(() => { try { const x = JSON.parse(store.get("cv.saved") ?? "[]"); return Array.isArray(x) ? x.filter(Number.isInteger) : []; } catch { return []; } }), [msg, setMsg] = useState<{t: string; bad?: boolean} | null>(null), [wallet, setWallet] = useState<string | null>(connected()), [known, setKnown] = useState(false);
+  const [saved, setSaved] = useState<Mode>(store.get("cv.mode") === "usdc" ? "usdc" : "points"), [sheet, ask] = useState<Ask>(null), [saved_, setMine] = useState<number[]>(() => { try { const x = JSON.parse(store.get("cv.saved") ?? "[]"); return Array.isArray(x) ? x.filter(Number.isInteger) : []; } catch { return []; } }), [msg, setMsg] = useState<{t: string; bad?: boolean} | null>(null), [wallet, setWallet] = useState<string | null>(connected());
   useEffect(() => { const f = () => setUrl(location.pathname + location.search), w = () => setWallet(connected()); addEventListener("popstate", f); addEventListener("cv-wallet", w); return () => { removeEventListener("popstate", f); removeEventListener("cv-wallet", w); }; }, []);
-  useEffect(() => { if (store.get("cv.user")) void api<Me>("me").then(setMe, (e: {status?: number}) => { if (e.status === 401) store.set("cv.user", null); }).finally(() => setKnown(true)); else setKnown(true); }, []);
-  const config = home.d?.config;
+  useEffect(() => { if (store.get("cv.user")) void api<Me>("me").then(setMe, (e: {status?: number}) => { if (e.status === 401) store.set("cv.user", null); }); }, []);
   useEffect(() => { if (home.d) store.set("cv.home", JSON.stringify({build: BUILD, at: Date.now(), d: home.d})); }, [home.d]);
   // After a reload the same wallet comes back by itself.
-  useEffect(() => { const n = store.get("cv.wallet"), a = me?.wallet; if (a && n && config && !connected()) { const t = setTimeout(() => void resume(n, a, config), 400); return () => clearTimeout(t); } }, [me?.wallet, config?.signin, config?.chainId]);
+  useEffect(() => { const n = store.get("cv.wallet"), a = me?.wallet; if (a && n && !connected()) { const t = setTimeout(() => void resume(n, a), 400); return () => clearTimeout(t); } }, [me?.wallet]);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 5000); return () => clearTimeout(t); }, [msg]);
   const go = useCallback((to: string) => { history.pushState(null, "", to); setUrl(to); scrollTo(0, 0); if (to.startsWith("/?s=")) setTimeout(() => dispatchEvent(new Event("cv-cat")), 60); }, []);
   const toast = useCallback((t: string, bad?: boolean) => setMsg({t, bad}), []);
@@ -53,7 +52,7 @@ function Root() {
     store.set("cv.wallet", w.name);
     // Already signed in with this wallet: connecting was all it needed.
     if (me?.wallet === address && !(staffPage || (me.staff && !store.get("cv.staff")))) return;
-    step(w.name === PERSONAL ? "Opening your account…" : "Now sign the free message…");
+    step("Now sign the free message…");
     const {nonce} = await api<{nonce: string}>("wallet/nonce", {}), signature = await sign(loginText(location.host, address, nonce));
     const r = await api<{token: string; staff: string | null; me: Me}>("wallet/login", {address, nonce, signature});
     // The wallet had its own account: the one that was only on this device is kept for later.
@@ -61,25 +60,13 @@ function Root() {
     store.set("cv.user", r.token); store.set("cv.staff", r.staff); setMe(r.me);
     setMsg({t: `Welcome, ${r.me.name}.`});
   }, [me]);
-  // Back from Google.
-  useEffect(() => {
-    if (!known || !config || !store.get("cv.google")) return;
-    // Without an answer in the address the person has only just pressed the button, and is on the way out.
-    const back = new URLSearchParams(location.search);
-    if (!config.signin || !(back.get("code") || back.get("error"))) return;
-    store.set("cv.google", null);
-    setMsg({t: "Signing you in…"});
-    void import("./personal.ts").then((p) => p.finishGoogle(config.signin)).then(() => enter(config, signIn, () => {})).catch((e) => setMsg({t: say(e), bad: true})).finally(() => setUrl(location.pathname + location.search));
-  }, [known, !!config]);
   const signOut = useCallback(() => {
-    // Whoever uses this browser next must not find the wallet open.
-    if ((isPersonal() || store.get("cv.wallet") === PERSONAL) && config?.signin) void import("./personal.ts").then((p) => p.leave(config.signin)).catch(() => {});
     void api("wallet/out", {}).catch(() => {});
     const guest = store.get("cv.guest");
     for (const k of ["cv.staff", "cv.wallet", "cv.guest"]) store.set(k, null);
     store.set("cv.user", guest); disconnect(); setMe(null);
     if (guest) void api<Me>("me").then(setMe, () => store.set("cv.user", null));
-  }, [config?.signin]);
+  }, []);
   const save = useCallback((id: number) => setMine((l) => { const n = l.includes(id) ? l.filter((x) => x !== id) : [id, ...l].slice(0, 200); store.set("cv.saved", JSON.stringify(n)); return n; }), []);
   const path = url.split(/[?#]/)[0]!, q = /^\/q\/(\d+)$/.exec(path), u = /^\/u\/(\d+)$/.exec(path), d = home.d, mode: Mode = d?.config.real ? saved : "points";
   useEffect(() => { const e = q && d?.events.find((x) => x.id === Number(q[1])); document.title = `${e ? `${e.title} | ` : TITLES[path] ? `${TITLES[path]} | ` : ""}Credivote Market`; }, [path, !!d]);
@@ -93,7 +80,7 @@ function Root() {
         <button className="tool up-top" aria-label="Search" onClick={() => ask("search")}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5" /></svg></button>
         {me && <button className="btn soft" onClick={() => ask("account")}>{(mode === "usdc" || path === "/staff") && wallet ? short(wallet) : path === "/staff" ? me.name : `${pts(me.balance)} pts`}</button>}
         {!me && <button className="btn line free" onClick={() => ask("join")}>Join free</button>}
-        {(!me?.wallet || (mode === "usdc" && !wallet)) && <button className="btn main" onClick={() => ask("wallet")}>{app.config.signin ? "Sign in" : <>Connect<span className="long">&nbsp;wallet</span></>}</button>}
+        {(!me?.wallet || (mode === "usdc" && !wallet)) && <button className="btn main" onClick={() => ask("wallet")}>Connect<span className="long">&nbsp;wallet</span></button>}
         <button className="tool up-top" aria-label="Menu" onClick={() => ask("menu")}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button></div></header>
     <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/elections" ? <ElectionsPage /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/wallet" ? <Suspense fallback={<p className="empty">Loading…</p>}><Purse key={wallet} /></Suspense> : path === "/how" || /^\/docs(\/|$)/.test(path) ? <Suspense fallback={<p className="empty">Loading…</p>}><Docs /></Suspense> : u ? <ProfilePage key={u[1]} id={Number(u[1])} /> : path === "/activity" ? <ActivityPage /> : path === "/terms" ? <Terms /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
     <footer className="foot"><div className="cols"><div><div className="brand"><Logo /><VoteClock /></div><p>Nigeria's prediction market. Prices show what traders think. They are not a poll or an official result, and we are not connected to INEC or any party.</p></div>

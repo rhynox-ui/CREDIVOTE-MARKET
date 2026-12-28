@@ -166,16 +166,6 @@ test("settings: wrong values refused, USDC needs a contract, fee never above 10%
   assert.equal((await x.call("home")).config.paused, true);
   assert.equal((await x.call("staff/stats", null, x.boss)).settings["fee.Politics"], "300");
 });
-test("Google and email sign-in: off until the owner adds a project id, and nothing else fits in that field", async () => {
-  const x = await app(), id = "1a2b3c4d-0000-4000-8000-abcdefabcdef";
-  assert.equal((await x.call("home")).config.signin, "");
-  for (const v of ["abc", `${id}x`, "https://x.test", "organizations/1/apiKeys/2"]) assert.equal((await x.call("staff/settings", {signin: v}, x.boss)).status, 400, v);
-  assert.equal((await x.call("staff/settings", {signin: id}, {})).status, 401);
-  assert.equal((await x.call("staff/settings", {signin: id}, x.boss)).status, 200);
-  assert.equal((await x.call("home")).config.signin, id);
-  await x.call("staff/settings", {signin: ""}, x.boss);
-  assert.equal((await x.call("home")).config.signin, "");
-});
 
 test("USDC: only the same question can be joined, and the result on Base pays the points side too", async () => {
   const x = await app(), closesAt = now() + 5000, title = "Will it rain in Abuja tomorrow?", {id} = await x.open({closesAt});

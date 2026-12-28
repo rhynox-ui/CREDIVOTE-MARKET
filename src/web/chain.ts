@@ -1,5 +1,5 @@
 // Everything that talks to Base. It loads only when it is needed, so the first page stays small.
-import {createPublicClient, encodeAbiParameters, parseAbi, createWalletClient, custom, erc20Abi, getAddress, http, isAddress, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
+import {createPublicClient, encodeAbiParameters, parseAbi, createWalletClient, custom, erc20Abi, getAddress, http, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
 import {base} from "viem/chains";
 import artifact from "../contract/artifact.json";
 import {wallet} from "./wallet.ts";
@@ -72,26 +72,6 @@ export async function collectUsdc(chainId: number, contract: string, ids: number
   return write(chainId, vault, "safeBatchTransferFrom", [who, contract, all.map((x) => x.t), all.map((x) => x.v), encodeAbiParameters([{type: "uint256[]"}], [all.map((x) => BigInt(x.id))])], VAULT);
 }
 export const ethOf = (chainId: number, who: string) => reader(chainId).getBalance({address: who as Address});
-/** ETH kept back so that sending everything still leaves the network fee. */
-export const feeRoom = async (chainId: number) => 20_000_000_000_000n + 60_000n * (await reader(chainId).estimateFeesPerGas()).maxFeePerGas;
-/** Why this address can't be used, or nothing if it is fine. */
-export function badTarget(to: string, from: string, ...ours: string[]): string {
-  if (!isAddress(to, {strict: false})) return "That is not a full wallet address. It starts with 0x and has 42 characters.";
-  if (!isAddress(to)) return "One letter of that address looks wrong. Copy it again.";
-  const t = to.toLowerCase();
-  if (/^0x0{36}/.test(t)) return "Money sent to that address is gone for good.";
-  if (t === from.toLowerCase()) return "That is this wallet's own address.";
-  if (ours.some((x) => x && x.toLowerCase() === t)) return "That is a contract, not a wallet. Money sent there is gone for good.";
-  return "";
-}
-/** Sends USDC or ETH out of the connected wallet. */
-export async function send(chainId: number, token: "USDC" | "ETH", to: string, amount: bigint) {
-  const c = await signer(chainId), bad = badTarget(to, c.account.address, USDC[chainId]!);
-  if (bad) throw new Error(bad);
-  if (amount <= 0n) throw new Error("Type an amount.");
-  if (token === "USDC") return write(chainId, USDC[chainId]!, "transfer", [to, amount], erc20Abi as unknown as Abi);
-  return done(chainId, await c.sendTransaction({to: to as Address, value: amount}));
-}
 export async function object(chainId: number, contract: string, id: number) {
   await allow(chainId, contract, await read<bigint>(chainId, contract, "objectionDeposit"));
   return write(chainId, contract, "object", [BigInt(id)]);

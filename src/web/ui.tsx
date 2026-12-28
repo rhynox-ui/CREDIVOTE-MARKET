@@ -1,11 +1,10 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from "react";
 import {CATEGORIES, type Front} from "../shared/types.ts";
 import type {Config, EventView, NewsView, Stats} from "../shared/types.ts";
-import {ago, pct, pts, short, store, usd, type Me} from "./api.ts";
-import {connected, isPersonal, say, wallets, type Found} from "./wallet.ts";
+import {ago, pct, pts, short, usd, type Me} from "./api.ts";
+import {connected, say, wallets, type Found} from "./wallet.ts";
 
 export type Mode = "points" | "usdc";
-export const signLabel = (c: Config) => (c.signin ? "Sign in" : "Connect wallet");
 /** Below this much ETH (in wei) a wallet may not be able to pay for its next transaction. */
 export const LOW_ETH = 10_000_000_000_000n;
 export type Ask = "join" | "wallet" | "account" | "search" | "menu" | null;
@@ -20,15 +19,13 @@ export function Link({to, children, className, onClick}: {to: string; children: 
 export function Logo() {
   return <span className="logo"><img src="/logo.svg" alt="" width="42" height="42" /><span><b>CREDI<i>VOTE</i></b><small>MARKET</small></span></span>;
 }
-/** A Google or email wallet signs without a pop-up, so there is nothing to confirm elsewhere. */
-const words = (t: string) => (isPersonal() && /wallet/.test(t) ? `${/^\d of \d: /.exec(t)?.[0] ?? ""}Sending…` : t);
 /** Runs one action at a time and shows what went wrong in plain words. */
 export function useBusy() {
   const {toast} = useApp(), [busy, setBusy] = useState(""), live = useRef(false);
   const run = useCallback(async (label: string, f: (step: (s: string) => void) => Promise<unknown>) => {
     if (live.current) return;
-    live.current = true; setBusy(words(label));
-    try { await f((t) => setBusy(words(t))); } catch (e) { toast(say(e), true); } finally { live.current = false; setBusy(""); }
+    live.current = true; setBusy(label);
+    try { await f(setBusy); } catch (e) { toast(say(e), true); } finally { live.current = false; setBusy(""); }
   }, [toast]);
   return [busy, run] as const;
 }
@@ -47,50 +44,27 @@ export function Sheet({title, close, children, side = false}: {title: string; cl
 const APPS = (): [string, string][] => { const u = encodeURIComponent(location.href), here = location.host + location.pathname; return [
   ["MetaMask", `https://metamask.app.link/dapp/${here}`], ["Base app", `https://go.cb-w.com/dapp?cb_url=${u}`], ["Trust Wallet", `https://link.trustwallet.com/open_url?coin_id=60&url=${u}`],
   ["OKX Wallet", `https://www.okx.com/download?deeplink=${encodeURIComponent(`okx://wallet/dapp/url?dappUrl=${u}`)}`], ["Phantom", `https://phantom.app/ul/browse/${u}?ref=${encodeURIComponent(location.origin)}`]]; };
-/** Apps that open links in their own small browser. Google refuses to sign people in there. */
-const INSIDE = /; wv\)|FBAN|FBAV|Instagram|Twitter|Line\/|TikTok|Telegram|Snapchat/i;
-/** Sign in with Google or an email code. The person gets a wallet of their own with it. */
-function EasySign({busy, run, done}: {busy: string; run: ReturnType<typeof useBusy>[1]; done: () => void}) {
-  const {config, signIn} = useApp(), [email, setEmail] = useState(""), [flow, setFlow] = useState(""), [code, setCode] = useState("");
-  const ask = () => run("Sending the code…", async () => { setFlow(await (await import("./personal.ts")).sendCode(config.signin, email.trim())); setCode(""); });
-  if (flow) return <form onSubmit={(e) => { e.preventDefault(); void run("Checking…", async (step) => { const p = await import("./personal.ts"); await p.checkCode(flow, code); await enter(config, signIn, step); done(); }); }}>
-    <label>We sent a 6-digit code to {email.trim()}<input className="code" inputMode="numeric" autoComplete="one-time-code" autoFocus maxLength={6} placeholder="000000" value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} /></label>
-    <button className="btn main wide" disabled={!!busy || code.length !== 6}>{busy || "Sign in"}</button>
-    <p className="row"><button type="button" className="copy" disabled={!!busy} onClick={() => setFlow("")}>Change email</button><button type="button" className="copy" disabled={!!busy} onClick={ask}>Send a new code</button></p><p className="mute">Nothing yet? Look in spam too. Never give this code to anyone.</p></form>;
-  return <><button className="btn line wide google" disabled={!!busy} onClick={() => run("Opening Google…", async () => { store.set("cv.google", "1"); try { await (await import("./personal.ts")).google(config.signin); } catch (e) { store.set("cv.google", null); throw e; } })}>
-      <svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true"><path fill="#4285F4" d="M45 24.500c0-1.600-.1-2.700-.4-4H24v7.400h12c-.2 2-1.500 4.900-4.400 6.900l6.800 5.300c4.100-3.800 6.600-9.300 6.600-15.600z" /><path fill="#34A853" d="M24 46c5.900 0 10.900-2 14.500-5.300l-6.900-5.300c-1.900 1.300-4.300 2.200-7.600 2.200-5.800 0-10.700-3.800-12.500-9.100l-7.100 5.500C8 41.100 15.400 46 24 46z" /><path fill="#FBBC05" d="M11.500 28.500a13.600 13.600 0 0 1 0-8.900l-7.100-5.500a22 22 0 0 0 0 19.900z" /><path fill="#EA4335" d="M24 10.500c4.100 0 6.900 1.800 8.500 3.300l6.200-6C34.900 4.200 29.900 2 24 2 15.400 2 8 6.900 4.400 14.100l7.100 5.500c1.800-5.300 6.700-9.100 12.500-9.100z" /></svg>Continue with Google</button>
-    {INSIDE.test(navigator.userAgent) && <p className="mute">If Google refuses to open inside this app, use your email or open credivote.xyz in Chrome or Safari.</p>}
-    <form className="mailin" onSubmit={(e) => { e.preventDefault(); void ask(); }}><input type="email" required autoComplete="email" aria-label="Email" placeholder="Your email" value={email} onChange={(e) => setEmail(e.target.value)} /><button className="btn main" disabled={!!busy || !/^\S+@\S+\.\S+$/.test(email.trim())}>{busy || "Continue with email"}</button></form></>;
-}
-/** After Google or the code: opens the account that belongs to this person's own wallet. */
-export async function enter(config: Config, signIn: App["signIn"], step: (s: string) => void) {
-  step("Opening your account…");
-  const w = await (await import("./personal.ts")).found(config.signin, config.chainId);
-  if (!w) throw new Error("Your wallet is still being made. Wait a few seconds and sign in again.");
-  await signIn(w, step);
-}
 export function WalletSheet({close}: {close: () => void}) {
   const {signIn, me, ask, config} = useApp(), [busy, run] = useBusy(), [list, setList] = useState(wallets());
   // Some wallets say hello a moment after the page loads.
   useEffect(() => { const t = setInterval(() => setList(wallets()), 700); return () => clearInterval(t); }, []);
-  return <Sheet title={config.signin ? "Sign in to start trading" : "Connect a wallet"} close={close}>
-    <p>{me && !me.wallet ? `This keeps ${me.name} and your points safe, on any phone.` : config.signin ? "Google or email gives you a wallet of your own on Base. Or use one you already have." : "Your account opens on any phone with the same wallet."}</p>
-    {config.signin && <><EasySign busy={busy} run={run} done={close} /><p className="or"><span>or connect a wallet</span></p></>}
+  return <Sheet title="Connect a wallet" close={close}>
+    <p>{me && !me.wallet ? `This keeps ${me.name} and your points safe, on any phone.` : "Your account opens on any phone with the same wallet."}</p>
     {list.map((w) => <button key={w.name} className="btn line wide" disabled={!!busy} onClick={() => run(w.name, async (step) => { await signIn(w, step); close(); })}>{busy ? busy === w.name ? "Check your wallet…" : busy : w.name}</button>)}
     {!list.length && <><p className="gap">Open Credivote inside your wallet app:</p><div className="apps">{APPS().map(([n, u]) => <a key={n} className="btn line" href={u}>{n}</a>)}</div></>}
     {!me && <button className="btn soft wide" onClick={() => ask("join")}>Continue without a wallet</button>}
-    <p className="mute">With your own wallet you sign a free message to prove the wallet is yours. It moves nothing. We never ask for your recovery phrase or private key.{!config.real && " Trading uses free points for now."}</p>
+    <p className="mute">You sign a free message to prove the wallet is yours. It moves nothing. We never ask for your recovery phrase or private key.{!config.real && " Trading uses free points for now."}</p>
   </Sheet>;
 }
-const leave = (safe: boolean) => safe || confirm("This account is only on this device. If you sign out now, it is gone for good. Sign out?");
+const leave = (safe: boolean) => safe || confirm("This account is only on this device. If you sign out without a wallet, it is gone for good. Sign out?");
 export function AccountSheet({close}: {close: () => void}) {
-  const {me, signOut, ask, wallet, mode, toast, config} = useApp();
+  const {me, signOut, ask, wallet, mode, toast} = useApp();
   if (!me) return null;
   const row = (to: string, t: string) => <Link to={to} className="go" onClick={close}>{t}<span aria-hidden="true">›</span></Link>;
   return <Sheet title={me.name} close={close}>
     <p>{pts(me.balance)} points{me.wallet && <> · <button className="copy" onClick={() => void navigator.clipboard.writeText(me.wallet!).then(() => toast("Address copied."))}>{short(me.wallet)}</button></>}{mode === "usdc" && !wallet && " · wallet not connected"}</p>
-    {!me.wallet && <button className="btn main wide" onClick={() => ask("wallet")}>{signLabel(config)} to keep this account</button>}
-    <div className="menu">{row("/portfolio", "Portfolio")}{(me.wallet || wallet) && row("/wallet", config.real ? "Wallet: deposit and withdraw" : "Wallet")}{row(`/u/${me.id}`, "My public profile")}{me.staff && row("/staff", "Staff")}
+    {!me.wallet && <button className="btn main wide" onClick={() => ask("wallet")}>Connect wallet to keep this account</button>}
+    <div className="menu">{row("/portfolio", "Portfolio")}{(me.wallet || wallet) && row("/wallet", "Wallet")}{row(`/u/${me.id}`, "My public profile")}{me.staff && row("/staff", "Staff")}
       <button className="go" onClick={() => { if (leave(!!me.wallet)) { signOut(); close(); } }}>Sign out</button></div>
   </Sheet>;
 }
@@ -102,8 +76,8 @@ export function Menu({close}: {close: () => void}) {
   const {me, ask, signOut, path, config, mode, setMode} = useApp();
   const row = (to: string, t: string, i: string, more?: string) => <Link to={to} className={`it ${path === to ? "on" : ""}`} onClick={close}><Icon n={i} />{t}{more && <small>{more}</small>}</Link>;
   return <Sheet title="Menu" side close={close}>
-    {me ? <div className="mecard"><Link to="/portfolio" onClick={close}><b>{me.name}</b><small>{pts(me.balance)} points{me.wallet ? ` · ${short(me.wallet)}` : ""}</small></Link>{!me.wallet && <button className="btn main" onClick={() => ask("wallet")}>{signLabel(config)}</button>}</div>
-      : <div className="mecard"><small>Start with {config.start.toLocaleString("en")} free points.</small><button className="btn main" onClick={() => ask("wallet")}>{signLabel(config)}</button><button className="btn line" onClick={() => ask("join")}>Join without a wallet</button></div>}
+    {me ? <div className="mecard"><Link to="/portfolio" onClick={close}><b>{me.name}</b><small>{pts(me.balance)} points{me.wallet ? ` · ${short(me.wallet)}` : ""}</small></Link>{!me.wallet && <button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button>}</div>
+      : <div className="mecard"><small>Start with {config.start.toLocaleString("en")} free points.</small><button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button><button className="btn line" onClick={() => ask("join")}>Join without a wallet</button></div>}
     {config.real && <div className="switch wide" role="group" aria-label="Points or USDC">{(["points", "usdc"] as const).map((m) => <button key={m} aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{m === "usdc" ? "USDC" : "Free points"}</button>)}</div>}
     <nav className="items"><button className="it" onClick={() => ask("search")}><svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5" /></svg>Search</button>
       <h3>Markets</h3>{row("/", "All questions", "home")}
@@ -111,7 +85,7 @@ export function Menu({close}: {close: () => void}) {
       
       {row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}
       <h3>2027 elections</h3>{row("/elections", "Overview", "page")}{row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}
-      <h3>You</h3>{row("/portfolio", "Portfolio", "bag", me ? undefined : "Daily points")}{me?.wallet && row("/wallet", "Wallet", "wallet", config.real ? "Deposit, withdraw" : undefined)}{row("/?s=Saved", "Saved questions", "save")}{me && row(`/u/${me.id}`, "Public profile", "user")}{me?.staff && row("/staff", "Staff", "key")}
+      <h3>You</h3>{row("/portfolio", "Portfolio", "bag", me ? undefined : "Daily points")}{me?.wallet && row("/wallet", "Wallet", "wallet", "USDC and ETH")}{row("/?s=Saved", "Saved questions", "save")}{me && row(`/u/${me.id}`, "Public profile", "user")}{me?.staff && row("/staff", "Staff", "key")}
       <h3>Learn</h3>{row("/docs/start", "How it works", "help")}{row("/docs", "Full guide", "book")}{row("/docs/fees", "Fees", "percent")}{row("/docs/safety", "Safety and risks", "shield")}{row("/docs/help", "Problems and answers", "help")}{row("/terms", "Terms and privacy", "page")}
       <a className="it" href="https://x.com/Creditvote" target="_blank" rel="noopener noreferrer"><Icon n="x" />Follow @Creditvote</a>
       {me && <button className="it" onClick={() => { if (leave(!!me.wallet)) { signOut(); close(); } }}><svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M10 4H5v16h5M14 8l4 4-4 4M18 12H9" /></svg>Sign out</button>}</nav>

@@ -2,7 +2,7 @@
 import {useEffect, useState, type ReactNode} from "react";
 import {buy, price, sell} from "../shared/math.ts";
 import {CATEGORIES, FEE_RATES, type Category} from "../shared/types.ts";
-import {Link, signLabel, useApp} from "./ui.tsx";
+import {Link, useApp} from "./ui.tsx";
 import {NETWORK, SCAN} from "./wallet.ts";
 
 const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
@@ -38,9 +38,8 @@ function Start() {
     <H>Two ways to trade</H>
     <Table head={["", "Free points", "USDC"]} rows={[["Cost", "Nothing", "Your own money"], ["What you can win", "A place on the leaderboard", "USDC"], ["Wallet needed", "No, but it keeps your account safe", "Yes, on the Base network"], ["Fee", "None", <Link to="/docs/fees">See Fees</Link>], ["Where it runs", "On our site", "In smart contracts on Base"], ["Status", "Open", config.real ? "Open" : "Not open yet"]]} />
     <H>Open an account</H>
-    {config.signin && <><p><b>With Google or email.</b> Tap <b>Sign in</b> at the top. Choose your Google account, or type your email and enter the 6-digit code we send. That is all: your account is open, and a wallet on Base that belongs only to you comes with it. <Link to="/docs/usdc">Using USDC</Link> explains how to put money in and take it out.</p><p>Use the same way each time. Google and an email code can open two different accounts.</p><p><b>With a wallet you already have:</b></p></>}
-    <ol><li>Tap <b>{signLabel(config)}</b> at the top of the page and pick your wallet. On a phone, open credivote.xyz inside the wallet app's own browser.</li><li>Sign the message your wallet shows. It names our site, your address and a one-time code. It is free and gives us no control over the wallet.</li><li>You start with {config.start.toLocaleString("en")} points. Take {config.daily.toLocaleString("en")} more every day in <Link to="/portfolio">Portfolio</Link>.</li></ol>
-    <p>No wallet? Choose <b>Continue without a wallet</b> and pick a name. That account lives only in this browser. If you clear the browser's data or lose the phone, it is gone, so {config.signin ? "sign in" : "connect a wallet"} when you can. Your name and points stay the same.</p>
+    <ol><li>Tap <b>Connect wallet</b> at the top of the page and pick your wallet. On a phone, open credivote.xyz inside the wallet app's own browser.</li><li>Sign the message your wallet shows. It names our site, your address and a one-time code. It is free and gives us no control over the wallet.</li><li>You start with {config.start.toLocaleString("en")} points. Take {config.daily.toLocaleString("en")} more every day in <Link to="/portfolio">Portfolio</Link>.</li></ol>
+    <p>No wallet? Choose <b>Continue without a wallet</b> and pick a name. That account lives only in this browser. If you clear the browser's data or lose the phone, it is gone, so connect a wallet when you can. Your name and points stay the same.</p>
     <H>Make your first trade</H>
     <ol><li>Open a question from the <Link to="/">home page</Link>, a news story or the <Link to="/elections">elections page</Link>.</li><li>Read the rules. They say exactly what counts as Yes and where the result will come from.</li><li>Tap Yes or No, type an amount and check the figures. "You get if Yes" is the full payout, including what you spent.</li><li>Confirm. Your shares appear in <Link to="/portfolio">Portfolio</Link>, where you can follow or sell them.</li></ol></>;
 }
@@ -111,15 +110,10 @@ function Usdc() {
   return <>{!config.real && <p className="warn">USDC trading is not open yet. This page describes how it will work, so you can check it beforehand. Never send USDC to an address that claims to be ours.</p>}
     <p className="lead-p">USDC is a digital dollar: 1 USDC is meant to be worth 1 US dollar. You trade it from your own wallet on Base, a low-cost network built on Ethereum. We never hold it.</p>
     <H>What you need</H>
-    <ul><li>{config.signin && "The wallet that comes with your Google or email account, or your own. "}A wallet that works with Base: MetaMask, Base app, Trust Wallet, OKX Wallet, Phantom and others.</li><li>USDC <b>on the Base network</b>.</li><li>A little ETH on Base for network fees. A trade normally costs a few cents or less.</li></ul>
+    <ul><li>A wallet that works with Base: MetaMask, Base app, Trust Wallet, OKX Wallet, Phantom and others.</li><li>USDC <b>on the Base network</b>.</li><li>A little ETH on Base for network fees. A trade normally costs a few cents or less.</li></ul>
     <p>Buy both in a wallet or exchange you already trust, then withdraw to your own address and choose Base as the network. Send a small amount first. USDC sent on the wrong network may not be recoverable, and we can't get it back for you.</p>
-    {config.signin && <><H>The wallet that comes with your account</H>
-      <p>Everyone who signs in with Google or email gets a wallet of their own. Find it under Menu, then <Link to="/wallet">Wallet</Link>.</p>
-      <Table head={["What", "How"]} rows={[["Deposit USDC", "Copy your address or scan the QR code. Send USDC to it on the Base network. It shows on the page within a minute or two."], ["Deposit ETH", "Same address, same network. ETH only pays network fees. 0.0005 ETH usually covers many trades."], ["Withdraw", "Type the amount and the address it should go to, check both, then send. We charge nothing. The network fee is paid from your ETH."], ["Move to another wallet app", "About this wallet, then Take the key. Whoever has that key can take everything, so keep it secret."]]} />
-      <p><b>Who holds the key?</b> Coinbase guards it and signs only while you are signed in. Credivote never sees it, so we can't move your money. We also can't open the wallet if you lose your Google account or email, so protect that account with two-step login.</p>
-      <p>This wallet doesn't ask you to confirm in another app. When you press Buy, Sell or Send here, it happens. Sign out on a phone or computer you share.</p></>}
     <H>Buying</H>
-    <ol><li>Switch from Points to USDC at the top of the page and {config.signin ? "sign in" : "connect your wallet"}.</li><li>Choose your side and amount. The ticket shows the fee, the average price and the payout.</li><li>With your own wallet you are asked twice. First you allow the contract to take exactly this amount, not more. Then you confirm the trade. The wallet from Google or email does both by itself after you press Buy.</li></ol>
+    <ol><li>Switch from Points to USDC at the top of the page and connect your wallet.</li><li>Choose your side and amount. The ticket shows the fee, the average price and the payout.</li><li>Your wallet asks twice. First you allow the contract to take exactly this amount, not more. Then you confirm the trade.</li></ol>
     <p>The shares go to your own wallet. They are tokens (ERC-1155), so some wallets show them, though often without a name.</p>
     <H>Selling and collecting</H>
     <p>Both take one confirmation and no permission. Your wallet sends the shares to the market contract, and the contract pays USDC back in the same transaction. If anything is wrong, such as a price that has moved too far, the whole transaction is undone and you still have your shares.</p>
@@ -156,7 +150,7 @@ const Account = () => <><p className="lead-p">What the numbers on your profile m
   <p>USDC trades are different: anything done on Base can be seen by anyone, under your wallet address.</p>
   <H>Names</H><p>3 to 20 letters or numbers, changed any time in Portfolio. Names that pretend to be Credivote, INEC, an admin or support are refused.</p>
   <H>Comments</H><p>The label beside a name shows what that person holds in the question, so you know which way they lean. Up to 500 characters. Links and wallet addresses are blocked because that is how people get robbed. You can remove your own comments, and staff remove abuse and false news.</p>
-  <H>More than one device</H><p>Sign in the same way, or connect the same wallet, on each one. If you played on a phone without a wallet and then connect a wallet that already has an account, that account opens. The guest account stays on the phone and comes back when you sign out.</p></>;
+  <H>More than one device</H><p>Connect the same wallet on each one. If you played on a phone without a wallet and then connect a wallet that already has an account, that account opens. The guest account stays on the phone and comes back when you sign out.</p></>;
 
 const Safety = () => <><p className="lead-p">Two kinds of risk: losing a trade, and being tricked. You choose the first. Nobody should face the second.</p>
   <H>Before you use real money</H>
@@ -166,7 +160,7 @@ const Safety = () => <><p className="lead-p">Two kinds of risk: losing a trade, 
   <H>How to spot a thief</H>
   <ul><li>We never ask for your recovery phrase or private key. No real service does.</li><li>We never message you first, and we have no "support agent" who needs you to verify your wallet.</li><li>We never ask you to send crypto to receive a prize or unlock an account.</li><li>Our only website is <b>credivote.xyz</b> and our only X account is <Out to="https://x.com/Creditvote">@Creditvote</Out>.</li></ul>
   <H>Check what you sign</H>
-  <Table head={["What you do", "What your wallet should show"]} rows={[["Sign in", "A message that starts \"Credivote Market sign-in\". No cost, no transaction."], ["Buy with USDC", "Permission for the exact amount you typed, then a transaction to the market contract"], ["Sell or collect", "One transaction that sends your shares"]]} />
+  <Table head={["What you do", "What your wallet should show"]} rows={[["Connect", "A message that starts \"Credivote Market sign-in\". No cost, no transaction."], ["Buy with USDC", "Permission for the exact amount you typed, then a transaction to the market contract"], ["Sell or collect", "One transaction that sends your shares"]]} />
   <p>If it shows a permission without a limit, or something you didn't start, refuse it.</p>
   <H>Not a poll</H><p>Chances come from people trading. They are not an opinion poll, a survey or an official result. Credivote is not connected to INEC, any party or any candidate.</p></>;
 
@@ -203,10 +197,8 @@ function Contracts() {
 }
 
 const FAQ: [string, ReactNode][] = [
-  ["My wallet doesn't show up", <>On a phone, normal browsers like Chrome can't see your wallet app. Tap Connect wallet (or Sign in) and choose your wallet from the list, or open credivote.xyz inside the wallet's own browser. On a computer, check that the wallet extension is on and refresh the page.</>],
+  ["My wallet doesn't show up", <>On a phone, normal browsers like Chrome can't see your wallet app. Tap Connect wallet and choose your wallet from the list, or open credivote.xyz inside the wallet's own browser. On a computer, check that the wallet extension is on and refresh the page.</>],
   ["I signed, but nothing happened", "The sign-in code lasts a few minutes. Tap Connect wallet again and sign the new message. If the wallet shows an old request, reject it first."],
-  ["The email code doesn't come", "Look in spam and wait two minutes. Then ask for a new code; only the newest one works. Check that the email address has no typing mistake."],
-  ["Google won't let me sign in", "Google refuses inside the small browsers of apps such as X, Facebook or a wallet. Open credivote.xyz in Chrome or Safari, or use an email code."],
   ["My deposit hasn't arrived", <>Look for your address on Basescan from the <Link to="/wallet">Wallet</Link> page. If the money isn't there, ask the app you sent it from for the transaction and check that the network was Base.</>],
   ["My points are gone", "You are probably in another browser or on another phone. An account without a wallet stays where it was made. Open the site in that browser and connect a wallet there, and it will follow you from then on."],
   ["\"The price just moved\"", "Someone traded before you and the price changed by more than 2%. Nothing was taken. Check the new figure and try again."],

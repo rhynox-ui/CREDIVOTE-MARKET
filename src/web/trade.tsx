@@ -2,7 +2,7 @@ import {useEffect, useState} from "react";
 import {buy, sell} from "../shared/math.ts";
 import type {EventView, MarketView} from "../shared/types.ts";
 import {api, pct, store, type Me} from "./api.ts";
-import {isOpen, Link, LOW_ETH, money, signLabel, useApp, useBusy, useLoad} from "./ui.tsx";
+import {isOpen, Link, LOW_ETH, money, useApp, useBusy, useLoad} from "./ui.tsx";
 import {buyUsdc, ethOf, read, sellUsdc, usdcOf} from "./wallet.ts";
 
 export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView; side: boolean; setSide: (y: boolean) => void; after: () => void}) {
@@ -49,7 +49,7 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
       {avg > now * 1.1 && buying && <p className="warn">Your trade is big for this question and moves the price. A smaller one gets a better price.</p>}
     </>}
     {real && buying && signedIn && <label className="tick"><input type="checkbox" checked={adult} onChange={(x) => setAdult(x.target.checked)} />I am 18 or older and I understand I can lose this money.</label>}
-    {!signedIn ? <button className="btn main wide" onClick={() => ask("wallet")}>{real ? signLabel(config) : `${signLabel(config)} to trade`}</button>
+    {!signedIn ? <button className="btn main wide" onClick={() => ask("wallet")}>{real ? "Connect wallet" : "Connect wallet to trade"}</button>
       : <button className="btn main wide" disabled={!!busy || !get || amount > most || (config.paused && !real) || (real && buying && !adult)} onClick={go}>{busy || (amount > most ? (buying ? "Not enough" : "Not that many shares") : `${buying ? "Buy" : "Sell"} ${side ? "Yes" : "No"}`)}</button>}
     {real && signedIn && chain.d && (amount > most && buying || chain.d.low) && <Link to="/wallet" className="btn line wide">{amount > most && buying ? "Add USDC" : "Add a little ETH for the network fee"}</Link>}
     {!signedIn && !real && <button className="btn soft wide" onClick={() => ask("join")}>Or join free with {config.start.toLocaleString("en")} points</button>}

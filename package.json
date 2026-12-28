@@ -10,7 +10,6 @@
     "deploy": "npm run build && wrangler deploy"
   },
   "dependencies": {
-    "@coinbase/cdp-core": "0.0.137",
     "@fontsource-variable/figtree": "^6.0.0",
     "@fontsource-variable/montserrat": "^6.0.1",
     "react": "19.1.10",

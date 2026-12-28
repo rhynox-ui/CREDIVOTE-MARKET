@@ -8,8 +8,6 @@ const later = <K extends "write" | "usdcOf" | "ethOf" | "buyUsdc" | "sellUsdc" |
 export const write = later("write"), usdcOf = later("usdcOf"), ethOf = later("ethOf"), buyUsdc = later("buyUsdc"), sellUsdc = later("sellUsdc"), collectUsdc = later("collectUsdc"), object = later("object"), sign = later("sign");
 export const read = async <T,>(...a: Parameters<typeof Chain.read>) => (await chain()).read<T>(...a);
 
-/** The name of the wallet that comes with a Google or email account. */
-export const PERSONAL = "Credivote wallet";
 export interface Found { name: string; provider: EIP1193Provider }
 const found = new Map<string, Found>();
 if (typeof window !== "undefined") {
@@ -20,15 +18,14 @@ export function wallets(): Found[] {
   const w = (window as {ethereum?: EIP1193Provider}).ethereum;
   return found.size ? [...found.values()] : w ? [{name: "Browser wallet", provider: w}] : [];
 }
-let current: {address: Address; provider: EIP1193Provider; name: string} | null = null;
+let current: {address: Address; provider: EIP1193Provider} | null = null;
 export const connected = () => current?.address ?? null;
-export const isPersonal = () => current?.name === PERSONAL;
 const watched = new WeakSet<object>();
 export async function connect(w: Found, quiet = false) {
   const [[a], {getAddress}] = await Promise.all([w.provider.request({method: quiet ? "eth_accounts" : "eth_requestAccounts"}), chain()]);
   if (!a) throw new Error("No wallet was picked.");
-  current = {address: getAddress(a), provider: w.provider, name: w.name};
-  if (!watched.has(w.provider)) w.provider.on?.("accountsChanged", (l) => { if (!current) return; current = l[0] ? {address: getAddress(l[0]), provider: w.provider, name: w.name} : null; window.dispatchEvent(new Event("cv-wallet")); });
+  current = {address: getAddress(a), provider: w.provider};
+  if (!watched.has(w.provider)) w.provider.on?.("accountsChanged", (l) => { if (!current) return; current = l[0] ? {address: getAddress(l[0]), provider: w.provider} : null; window.dispatchEvent(new Event("cv-wallet")); });
   watched.add(w.provider);
   window.dispatchEvent(new Event("cv-wallet"));
   return current.address;
@@ -37,8 +34,8 @@ export function disconnect() { current = null; window.dispatchEvent(new Event("c
 /** The connected wallet, for the code that signs. */
 export const wallet = () => current;
 /** After a reload: picks up the same wallet again without asking, if it still allows this site. */
-export async function resume(name: string, address: string, config?: {signin: string; chainId: number}) {
-  const w = name !== PERSONAL ? wallets().find((x) => x.name === name) : config?.signin ? await (await import("./personal.ts")).found(config.signin, config.chainId).catch(() => null) : null;
+export async function resume(name: string, address: string) {
+  const w = wallets().find((x) => x.name === name);
   if (!w || current) return;
   const a = await connect(w, true).catch(() => null);
   if (a && a !== address) disconnect();
