@@ -1,7 +1,8 @@
 // Reads the USDC questions from the contract on Base. The Worker holds no key and never sends a transaction.
-import {createPublicClient, http, keccak256, toBytes, type Hex} from "viem";
+import {createPublicClient, keccak256, toBytes, type Hex} from "viem";
 import {base} from "viem/chains";
 import artifact from "../contract/artifact.json" with {type: "json"};
+import {transport} from "../shared/rpc.ts";
 import {price} from "../shared/math.ts";
 import {refText, type ChainState} from "../shared/types.ts";
 import {Bad, now, settings, type Env, type Settings} from "./db.ts";
@@ -11,8 +12,7 @@ export type Read = (ids: number[]) => Promise<(ChainState & {ref: string})[]>;
 interface Raw { ref: string; yes: bigint; no: bigint; volume: bigint; fees: bigint; sets: bigint; closeTime: bigint; feeRate: number; proposed: number; round: number; readyAt: bigint; settled: boolean; seedLeft: bigint }
 
 export function reader(env: Env, s: Settings): Read {
-  const chain = base;
-  const c = createPublicClient({chain, transport: http(env.RPC_URL || undefined, {timeout: 8000, retryCount: 1})});
+  const c = createPublicClient({chain: base, transport: transport(env.RPC_URL)});
   return async (ids) => {
     const [list, results] = await c.readContract({address: s.contract as Hex, abi: artifact.abi, functionName: "getMarkets", args: [ids.map(BigInt)]}) as [Raw[], number[]];
     return list.map((m, i) => ({

@@ -1,7 +1,9 @@
 // Everything that talks to Base. It loads only when it is needed, so the first page stays small.
-import {createPublicClient, encodeAbiParameters, parseAbi, createWalletClient, custom, erc20Abi, getAddress, http, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
+import {createPublicClient, encodeAbiParameters, parseAbi, createWalletClient, custom, erc20Abi, getAddress, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
 import {base} from "viem/chains";
 import artifact from "../contract/artifact.json";
+import {store} from "./api.ts";
+import {transport} from "../shared/rpc.ts";
 import {wallet} from "./wallet.ts";
 import {refText, type EventView} from "../shared/types.ts";
 
@@ -11,7 +13,7 @@ const VAULT = [...parseAbi(["function safeTransferFrom(address from,address to,u
 export const USDC: Record<number, Address> = {8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"};
 /** Base, the only network we use. */
 export const chainOf = (id: number) => { if (id !== base.id) throw new Error("This works on Base only."); return base; };
-export const reader = (id: number) => createPublicClient({chain: chainOf(id), transport: http()});
+export const reader = (id: number) => createPublicClient({chain: chainOf(id), transport: transport(), pollingInterval: 2000});
 
 export {getAddress};
 async function signer(chainId: number) {
@@ -32,20 +34,41 @@ async function done(chainId: number, hash: Hex) {
   if (r.status !== "success") throw new Error("The transaction failed. Nothing was taken except the network fee.");
   return r;
 }
-/** Simulated first, so a mistake is caught before the wallet opens. */
-export async function write(chainId: number, address: string, functionName: string, args: unknown[], abi = ABI) {
-  const c = await signer(chainId), a = address as Address;
-  const {request} = await reader(chainId).simulateContract({address: a, abi, functionName, args, account: c.account});
-  return done(chainId, await c.writeContract(request as never));
+/** For steps that must never be paid twice. The transaction is written down on this device as soon as it is sent, so pressing the button again carries on with it. */
+async function once(chainId: number, key: string, submit: () => Promise<Hex>) {
+  let hash = store.get(key) as Hex | null;
+  if (!hash) store.set(key, hash = await submit());
+  try {
+    const r = await reader(chainId).waitForTransactionReceipt({hash, timeout: 90_000});
+    if (r.status === "success") return r;
+  } catch {
+    const gone = await reader(chainId).getTransaction({hash}).then(() => false, (e: Error) => e.name === "TransactionNotFoundError");
+    if (!gone) throw new Error("Base hasn't confirmed it yet. Wait a minute and press the button again: it carries on from here and nothing is paid twice.");
+    store.set(key, null);
+    throw new Error("Base never received the transaction. Check your wallet's history, then try again.");
+  }
+  store.set(key, null);
+  throw new Error("The transaction failed. Nothing was taken except the network fee.");
 }
+const pause = (ms: number) => new Promise((ok) => setTimeout(ok, ms));
+/** Simulated first, so a mistake is caught before the wallet opens. */
+async function submit(chainId: number, address: string, functionName: string, args: unknown[], abi = ABI) {
+  const c = await signer(chainId);
+  const {request} = await reader(chainId).simulateContract({address: address as Address, abi, functionName, args, account: c.account});
+  return c.writeContract(request as never);
+}
+export const write = async (chainId: number, address: string, functionName: string, args: unknown[], abi = ABI) => done(chainId, await submit(chainId, address, functionName, args, abi));
 export const read = <T,>(chainId: number, address: string, functionName: string, args: unknown[] = []) => reader(chainId).readContract({address: address as Address, abi: ABI, functionName, args}) as Promise<T>;
 export const usdcOf = (chainId: number, who: string) => reader(chainId).readContract({address: USDC[chainId]!, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});
 
 /** Allows exactly this amount, not an unlimited one. */
 async function allow(chainId: number, spender: string, amount: bigint) {
   const c = await signer(chainId), token = USDC[chainId]!;
-  const has = await reader(chainId).readContract({address: token, abi: erc20Abi, functionName: "allowance", args: [c.account.address, spender as Address]});
-  if (has < amount) await done(chainId, await c.writeContract({address: token, abi: erc20Abi, functionName: "approve", args: [spender as Address, amount]}));
+  const has = () => reader(chainId).readContract({address: token, abi: erc20Abi, functionName: "allowance", args: [c.account.address, spender as Address]});
+  if (await has() >= amount) return;
+  await done(chainId, await c.writeContract({address: token, abi: erc20Abi, functionName: "approve", args: [spender as Address, amount]}));
+  // Base answers from many computers. Wait until the one we ask has seen it too.
+  for (let i = 0; i < 10 && await has() < amount; i++) await pause(1000);
 }
 const soon = () => BigInt(Math.floor(Date.now() / 1000) + 600);
 export async function buyUsdc(chainId: number, contract: string, id: number, yes: boolean, amount: bigint, min: bigint, step: (s: string) => void) {
@@ -77,20 +100,35 @@ export async function object(chainId: number, contract: string, id: number) {
   return write(chainId, contract, "object", [BigInt(id)]);
 }
 
-export async function openOnBase(chainId: number, contract: string, e: EventView, rate: number, seed: bigint, step: (s: string) => void): Promise<number[]> {
-  step("1 of 2: allow the starting money"); await allow(chainId, contract, seed * BigInt(e.markets.length));
-  step("2 of 2: open the question on Base");
-  const r = await write(chainId, contract, "create", [e.markets.map((m) => ({ref: keccak256(toBytes(refText(e.title, m.label, e.rules))), closeTime: BigInt(e.closesAt), feeRate: rate, seed, start: Math.round(Math.min(0.98, Math.max(0.02, m.p)) * 10_000)}))]);
-  return (parseEventLogs({abi: ABI, logs: r.logs, eventName: "Created"}) as unknown as {args: {id: bigint}}[]).map((l) => Number(l.args.id));
+const opening = (contract: string, event: number) => `cv.open.${contract}.${event}`;
+/** Opened on Base, but this site hasn't joined it to the question yet. */
+export const halfOpen = (contract: string, event: number) => !!store.get(opening(contract, event));
+/** `join` ties the new markets to the question on the site. If the phone stops in between, pressing again goes on from there. */
+export async function openOnBase(chainId: number, contract: string, e: EventView, rate: number, seed: bigint, step: (s: string) => void, join: (ids: number[]) => Promise<unknown>) {
+  const key = opening(contract, e.id);
+  if (!store.get(key)) { step("1 of 2: allow the starting money"); await allow(chainId, contract, seed * BigInt(e.markets.length)); }
+  step(store.get(key) ? "Finishing…" : "2 of 2: open the question on Base");
+  const r = await once(chainId, key, () => submit(chainId, contract, "create", [e.markets.map((m) => ({ref: keccak256(toBytes(refText(e.title, m.label, e.rules))), closeTime: BigInt(e.closesAt), feeRate: rate, seed, start: Math.round(Math.min(0.98, Math.max(0.02, m.p)) * 10_000)}))]));
+  const ids = (parseEventLogs({abi: ABI, logs: r.logs, eventName: "Created"}) as unknown as {args: {id: bigint}}[]).map((l) => Number(l.args.id));
+  step("Checking…");
+  for (let i = 0; ; i++) try { await join(ids); break; } catch (x) { if (i === 3) throw x; await pause(2000); }
+  store.set(key, null);
 }
-export async function deploy(chainId: number, treasury: string, approvers: string[], cap: bigint, deposit: bigint, step: (s: string) => void) {
-  const c = await signer(chainId), vault = (await import("../contract/vault.json")).default;
+
+const VAULT_TX = "cv.deploy.vault", MARKET_TX = "cv.deploy.market";
+/** With `last`: the market contract itself was sent already, so nothing in the form matters any more. */
+export const halfDeployed = (last = false) => !!(store.get(MARKET_TX) || (!last && store.get(VAULT_TX)));
+export const forgetDeploy = () => [VAULT_TX, MARKET_TX, "cv.deploy.form"].forEach((k) => store.set(k, null));
+/** `keep` saves the address on the site. Until that has worked, pressing again goes on from the last finished step. */
+export async function deploy(chainId: number, treasury: string, approvers: string[], cap: bigint, deposit: bigint, step: (s: string) => void, keep: (contract: string) => Promise<unknown>) {
   // First the vault, exactly as Gnosis built it, then our contract on top of it.
   step("1 of 2: deploy the vault");
-  const v = (await done(chainId, await c.deployContract({abi: vault.abi as Abi, bytecode: vault.bytecode as Hex}))).contractAddress;
-  if (!v) throw new Error("No vault address came back.");
+  const vault = (await import("../contract/vault.json")).default;
+  const v = (await once(chainId, VAULT_TX, async () => (await signer(chainId)).deployContract({abi: vault.abi as Abi, bytecode: vault.bytecode as Hex}))).contractAddress;
+  if (!v) { store.set(VAULT_TX, null); throw new Error("No vault address came back. Use a normal wallet such as MetaMask to deploy."); }
   step("2 of 2: deploy the market contract");
-  const r = await done(chainId, await c.deployContract({abi: ABI, bytecode: artifact.bytecode as Hex, args: [USDC[chainId]!, v, c.account.address, getAddress(treasury), approvers.map((a) => getAddress(a)), cap, deposit]}));
-  if (!r.contractAddress) throw new Error("No contract address came back.");
+  const r = await once(chainId, MARKET_TX, async () => { const c = await signer(chainId); return c.deployContract({abi: ABI, bytecode: artifact.bytecode as Hex, args: [USDC[chainId]!, v, c.account.address, getAddress(treasury), approvers.map((a) => getAddress(a)), cap, deposit]}); });
+  if (!r.contractAddress) { store.set(MARKET_TX, null); throw new Error("No contract address came back. Use a normal wallet such as MetaMask to deploy."); }
+  step("Saving…"); await keep(r.contractAddress); forgetDeploy();
   return r.contractAddress;
 }

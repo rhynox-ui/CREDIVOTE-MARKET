@@ -5,6 +5,8 @@ import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
 import site, {preview} from "../src/worker/index.ts";
 const worker = {fetch: (req: never, env: Parameters<typeof site.fetch>[1]) => site.fetch(req, env, {waitUntil: () => {}} as never)};
 import {link, sync, type Read} from "../src/worker/chain.ts";
+import {verify} from "../src/worker/verify.ts";
+import {readFileSync} from "node:fs";
 import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
 import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
@@ -463,4 +465,41 @@ test("staff can post as many questions as they like without points, but never th
   const both = await Promise.all([1, 2].map(() => x.open({title: "Will Burna Boy release an album before March 2027?"})));
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 400]);
   for (let i = 0; i < 40; i++) assert.equal((await x.open({title: `Will question number ${i} be answered with Yes?`})).status, 200);
+});
+
+test("the source is published once, with a file explorers accept", async () => {
+  const x = await app(), file = readFileSync(new URL("../public/verify.json", import.meta.url), "utf8"), input = JSON.parse(file);
+  assert.deepEqual(Object.keys(input).sort(), ["language", "settings", "sources"]);
+  assert.ok(input.sources["contracts/CredivoteMarket.sol"].content.includes("contract CredivoteMarket"));
+  assert.equal((await x.call("staff/verify", {}, {})).status, 401);
+  assert.equal(await verify(x.env), null);
+  await assert.rejects(verify(x.env, true), /Deploy/);
+  const contract = "0x" + "ab".repeat(20), vault = "0x" + "cd".repeat(20);
+  assert.equal((await x.call("staff/settings", {contract}, x.boss)).status, 200);
+  const env = {...x.env, ASSETS: {fetch: async () => new Response(file)} as never}, posts: string[] = [];
+  let done = false, late = true;
+  const net = (async (u: string, i?: RequestInit) => {
+    const path = u.replace("https://sourcify.dev/server/v2/", ""), out = (b: object, status = 200) => new Response(JSON.stringify(b), {status});
+    if (path.startsWith("contract/")) return out({match: null}, 404);
+    if (i?.method === "POST") {
+      posts.push(path); const b = JSON.parse(i.body as string);
+      if (path.startsWith("verify/similarity")) return out({verificationId: "v-job"}, 202);
+      assert.equal(b.stdJsonInput.language, "Solidity"); assert.equal(b.contractIdentifier, "contracts/CredivoteMarket.sol:CredivoteMarket");
+      if (late) { late = false; return out({message: "Contract not found on chain yet"}, 400); }
+      return out({verificationId: "m-job"}, 202);
+    }
+    return out(done ? {isJobCompleted: true, contract: {match: "exact_match"}, externalVerifications: {etherscan: {verificationId: "e1"}}} : {isJobCompleted: false, contract: {match: null}});
+  }) as typeof fetch, go = () => verify(env, false, net, async () => vault);
+  assert.match((await go())!.market.err, /not found/);            // too early: tried again by the cron
+  assert.equal((await go())!.market.job, "m-job");
+  assert.deepEqual([(await go())!.market.ok, posts.length], [false, 3]);
+  done = true;
+  const p = (await go())!;
+  assert.deepEqual([p.market.ok, p.market.scan, p.safe.ok, p.vault], [true, "sent", true, vault]);
+  await go();
+  assert.deepEqual(posts.sort(), [`verify/8453/${contract}`, `verify/8453/${contract}`, `verify/similarity/8453/${vault}`]);
+  const down = (async () => { throw new Error("offline"); }) as typeof fetch;
+  assert.equal((await x.call("staff/settings", {contract: vault}, x.boss)).status, 200);
+  assert.equal((await verify(env, false, down, async () => { throw new Error("offline"); }))!.market.ok, false);
+  assert.ok(!JSON.stringify(await x.call("home")).includes("sourc" + "e\":{"));
 });

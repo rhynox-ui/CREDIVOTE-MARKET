@@ -1,6 +1,7 @@
 import {price} from "../shared/math.ts";
 import {type Category, type ChainState, type Config, type EventView, type NewsView, type Stats} from "../shared/types.ts";
 import {link, reader, syncNow} from "./chain.ts";
+import {verify} from "./verify.ts";
 import {Bad, ensureTables, now, settings, type Env, type Settings} from "./db.ts";
 import {FEEDS, readNews} from "./news.ts";
 import * as points from "./points.ts";
@@ -137,6 +138,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     case "POST staff/states": return staff.createStates(db, await who("creator"));
     case "POST staff/edit": { const s = await who("creator"); if (b.featured !== undefined && !s.owner) throw new Bad("Only the owner can feature a question.", 403); await staff.editEvent(db, s, Number(b.id), b); return {ok: true}; }
     case "POST staff/link": { const s = await who("creator"), set = await settings(db); if (!set.contract) throw new Bad("Deploy the contract first."); await link(db, reader(env, set), Number(b.event), Array.isArray(b.ids) ? b.ids.map(Number) : []); await staff.note(db, s, `Opened in USDC: question ${b.event}`).run(); return {ok: true}; }
+    case "POST staff/verify": await who("owner"); return verify(env, true);
     case "POST staff/sync": await who(); return {synced: await syncNow(env)};
     case "POST staff/vote": return staff.vote(db, await who("approver"), Number(b.event), String(b.answer), staff.owners(env));
     case "POST staff/news": {
@@ -220,7 +222,7 @@ export default {
   async scheduled(c, env) {
     await ensureTables(env.DB);
     const minute = Math.floor(c.scheduledTime / 60_000);
-    const jobs = await Promise.allSettled([syncNow(env), readNews(env.DB, minute), points.saveDay(env.DB)]);
+    const jobs = await Promise.allSettled([syncNow(env), verify(env), readNews(env.DB, minute), points.saveDay(env.DB)]);
     for (const j of jobs) if (j.status === "rejected") console.error(String(j.reason));
   },
 } satisfies ExportedHandler<Env>;

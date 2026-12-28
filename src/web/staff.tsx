@@ -1,11 +1,11 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useState, type ReactNode} from "react";
-import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
+import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView, type Proof, type Source} from "../shared/types.ts";
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
 import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
-import {deploy, openOnBase, read, usdcOf, write} from "./chain.ts";
+import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, read, usdcOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
 
 export default function Staff() {
@@ -152,7 +152,7 @@ function Questions({d, load}: P) {
         {linked && e.done && <button disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { for (const m of e.markets) await write(config.chainId, config.contract, "returnSeed", [BigInt(m.chain!.id)]); await done("The starting money went back to the creator."); }) : ask("wallet")}>Return starting money</button>}</div>
       {form === e.id && <div className="note"><label>Starting money for each answer (USDC)<input inputMode="decimal" value={seed} onChange={(x) => setSeed(x.target.value)} /></label>
         <p>You pay {usd(money * n * 1e6 || 0)} in total{n > 1 && ` (${n} answers)`}. It lets people trade from the first minute. <b>It is at risk:</b> it pays the people who are right, and you can lose most of it. What is left comes back at the end. It opens at the chance people have given it with points so far. You may get some shares of your own, shown in your Portfolio. Fee rate: {Number(d.settings[`fee.${e.category}`]) / 100}%.</p>
-        <button className="btn main" disabled={!!busy || !(money >= 1)} onClick={() => wallet ? run("Check your wallet…", async (step) => { const ids = await openOnBase(config.chainId, config.contract, e, Number(d.settings[`fee.${e.category}`]), BigInt(Math.round(money * 1e6)), step); step("Checking…"); await api("staff/link", {event: e.id, ids}); setForm(0); await done("Open in USDC."); }) : ask("wallet")}>{busy || (wallet ? `Open on ${NETWORK}` : "Connect wallet")}</button></div>}</li>; })}</ul>;
+        <button className="btn main" disabled={!!busy || !(money >= 1)} onClick={() => wallet ? run("Check your wallet…", async (step) => { await openOnBase(config.chainId, config.contract, e, Number(d.settings[`fee.${e.category}`]), BigInt(Math.round(money * 1e6)), step, (ids) => api("staff/link", {event: e.id, ids})); setForm(0); await done("Open in USDC."); }) : ask("wallet")}>{busy || (!wallet ? "Connect wallet" : halfOpen(config.contract, e.id) ? "Finish opening (already paid)" : `Open on ${NETWORK}`)}</button></div>}</li>; })}</ul>;
 }
 
 function Results({d, load}: P) {
@@ -213,20 +213,31 @@ function Dev({load}: P) {
         {config.contract && <><button disabled={!!busy} onClick={() => tx("setCreator", [p.address, !!p.creator], p.creator ? "Can open USDC questions." : "Can no longer open USDC questions.")}>{p.creator ? "Allow" : "Remove"} creator on Base</button><button disabled={!!busy} onClick={() => tx("setApprover", [p.address, !!p.approver], p.approver ? "Approver in 48 hours." : "No longer an approver on Base.")}>{p.approver ? "Add" : "Remove"} approver on Base</button></>}</div></li>)}</ul>
       <form className="note" onSubmit={(e) => { e.preventDefault(); void run("Saving…", async () => { await api("staff/person", who); setWho({address: "", name: "", creator: true, approver: false}); await all("Saved."); }); }}><div className="two"><label>Name<input value={who.name} onChange={(e) => setWho({...who, name: e.target.value})} required /></label><label>Wallet address<input value={who.address} onChange={(e) => setWho({...who, address: e.target.value.trim()})} placeholder="0x…" required /></label></div>
         <label className="tick"><input type="checkbox" checked={who.creator} onChange={(e) => setWho({...who, creator: e.target.checked})} />Can create questions</label><label className="tick"><input type="checkbox" checked={who.approver} onChange={(e) => setWho({...who, approver: e.target.checked})} />Can approve results</label><button className="btn main" disabled={!!busy}>{busy || "Save person"}</button></form></section>
-    <section><h2>USDC contract</h2>{!config.contract ? <Deploy people={st.d.people} save={(b) => save(b, "Contract deployed and saved.")} chainId={Number(s.chainId)} /> : <>
+    <section><h2>USDC contract</h2>{!config.contract ? <Deploy people={st.d.people} saved={() => all("Contract deployed and saved.")} chainId={Number(s.chainId)} /> : <>
       <p><a href={`${SCAN}/address/${config.contract}`} target="_blank" rel="noopener noreferrer">{config.contract}</a><br /><span className="mute">{NETWORK}</span></p>
       {c.d ? <><dl className="facts"><dt>Owner</dt><dd>{short(c.d.owner)}</dd><dt>Fees go to</dt><dd>{short(c.d.treasury)}</dd><dt>Most money per question</dt><dd>{usd(Number(c.d.cap))}</dd><dt>Objection deposit</dt><dd>{usd(Number(c.d.deposit))}</dd><dt>USDC in the vault</dt><dd>{usd(Number(c.d.held))}</dd><dt>Vault</dt><dd><a href={`${SCAN}/address/${c.d.vault}`} target="_blank" rel="noopener noreferrer">{short(c.d.vault)}</a></dd></dl>
         <div className="chips"><button disabled={!!busy || !c.d.fees} onClick={() => tx("sendFees", [], "Fees sent to the treasury.")}>Collect {usd(Number(c.d.fees))} fees</button><button disabled={!!busy} onClick={() => tx("setPaused", [!c.d!.paused], c.d!.paused ? "Buying is on." : "Buying is paused. People can still sell and collect.")}>{c.d.paused ? "Resume buying" : "Pause buying"}</button>
           <button disabled={!!busy} onClick={() => { const a = prompt("Most USDC one question may hold", String(Number(c.d!.cap) / 1e6)), b = a && prompt("Objection deposit in USDC", String(Number(c.d!.deposit) / 1e6)); if (a && b && Number(a) > 0 && Number(b) >= 0) void tx("setLimits", [BigInt(Math.round(Number(a) * 1e6)), BigInt(Math.round(Number(b) * 1e6))], "Limits saved."); }}>Change limits</button>
           <button disabled={!!busy} onClick={() => { const a = prompt("Wallet that receives the fees (0x…)", c.d!.treasury); if (a && /^0x[0-9a-f]{40}$/i.test(a.trim())) void tx("setTreasury", [a.trim()], "Fees now go there."); }}>Change fee wallet</button></div></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
       <p><button className={s.real === "1" ? "btn line" : "btn main"} disabled={!!busy} onClick={() => (s.real === "1" || confirm("This shows REAL MONEY trading to everyone. Has a lawyer cleared it and has the contract been checked by an outside auditor?")) && void save({real: s.real === "1" ? "0" : "1"}, s.real === "1" ? "The USDC side is hidden." : "The USDC side is live.")}>{s.real === "1" ? "Hide the USDC side" : "Show the USDC side to everyone"}</button></p>
-      <p className="mute">To verify the source on Basescan: choose Standard JSON input and use <a href="/verify.json" download>this file</a>.</p></>}</section>
+      <Published /></>}</section>
     <section><h2>What staff did</h2><ul className="log">{st.d.log.map((l, i) => <li key={i}>{l.what} <small>{short(l.address)} · {ago(l.at)}</small></li>)}</ul></section>
   </div>;
 }
 
-function Deploy({people, save, chainId}: {people: Stats["people"]; save: (b: Record<string, string>) => Promise<void> | void; chainId: number}) {
-  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [f, setF] = useState({treasury: wallet ?? "", approvers: people.filter((p) => p.approver).map((p) => p.address).join("\n"), cap: "1000", deposit: "20"});
+/** The source of both contracts, published by the server after a deploy. This only watches, and nudges it along. */
+function Published() {
+  const {config} = useApp(), p = useLoad(() => api<Proof>("staff/verify", {}), [config.contract], 20_000).d;
+  if (!p) return <p className="mute">Checking the public source code…</p>;
+  const line = (name: string, address: string, s: Source) => <li>{s.ok ? "✅" : "⏳"} <b>{name}</b> {s.ok ? "verified" : s.job ? "is being checked" : s.err ? "will be tried again" : "is next"}
+    {address && <> · <a href={`${SCAN}/address/${address}#code`} target="_blank" rel="noopener noreferrer">Basescan</a> · <a href={`https://repo.sourcify.dev/${config.chainId}/${address}`} target="_blank" rel="noopener noreferrer">Sourcify</a></>}{s.err && <small> {s.err}</small>}</li>;
+  return <><h3>Source code on the explorer</h3><ul className="log">{line("Market contract", p.contract, p.market)}{line("Vault", p.vault, p.safe)}</ul>
+    <p className="mute">This happens by itself and also goes to Basescan. It can take a few minutes, and you can close this page. If Basescan still doesn't show the market contract tomorrow: choose Standard JSON input there, compiler 0.8.28, and use <a href="/verify.json" download>this file</a>.</p></>;
+}
+function Deploy({people, saved, chainId}: {people: Stats["people"]; saved: () => Promise<void>; chainId: number}) {
+  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [g, setG] = useState(() => { const kept = {treasury: "", approvers: people.filter((p) => p.approver).map((p) => p.address).join("\n"), cap: "1000", deposit: "20"}; try { return {...kept, ...JSON.parse(store.get("cv.deploy.form") ?? "{}") as typeof kept}; } catch { return kept; } });
+  // Kept on this device, so a reload in the middle doesn't lose what was typed.
+  const f = {...g, treasury: g.treasury || wallet || ""}, setF = (x: typeof g) => { setG(x); store.set("cv.deploy.form", JSON.stringify(x)); };
   const list = f.approvers.split(/[\s,]+/).filter(Boolean), good = (a: string) => /^0x[0-9a-f]{40}$/i.test(a), ok = list.length >= 2 && list.every(good) && new Set(list.map((x) => x.toLowerCase())).size === list.length && good(f.treasury) && Number(f.cap) >= 1 && Number(f.deposit) >= 0;
   return <div className="form"><p>Not deployed yet. It goes on Base, and your wallet pays a small network fee in ETH.</p>
     <p className="warn">Real money. The vault has been audited. Our own part is tested, but no outside auditor has checked it yet. Start with a low limit per question.</p>
@@ -234,5 +245,6 @@ function Deploy({people, save, chainId}: {people: Stats["people"]; save: (b: Rec
     <label>Approvers, one wallet per line<small>At least 2 different people, 3 is better. Two must agree on every result.</small><textarea rows={3} value={f.approvers} onChange={(e) => setF({...f, approvers: e.target.value})} /></label>
     <div className="two"><label>Most USDC one question may hold<input inputMode="decimal" value={f.cap} onChange={(e) => setF({...f, cap: e.target.value})} /></label><label>Objection deposit (USDC)<input inputMode="decimal" value={f.deposit} onChange={(e) => setF({...f, deposit: e.target.value})} /></label></div>
     <p className="mute">Your wallet asks twice: once for the vault that holds the money (Gnosis Conditional Tokens, the same open and audited contract Polymarket uses, unchanged) and once for our market contract. The wallet that deploys becomes the owner.</p>
-    <button className="btn main" disabled={!!busy || (!!wallet && !ok)} onClick={() => wallet ? run("Check your wallet…", async (step) => { const contract = await deploy(chainId, f.treasury, list, BigInt(Math.round(Number(f.cap) * 1e6)), BigInt(Math.round(Number(f.deposit) * 1e6)), step); toast(`Deployed at ${contract}`); await save({contract, chainId: String(chainId)}); }) : ask("wallet")}>{busy || (wallet ? `Deploy on ${NETWORK}` : "Connect wallet")}</button></div>;
+    <button className="btn main" disabled={!!busy || (!!wallet && !ok && !halfDeployed(true))} onClick={() => wallet ? run("Check your wallet…", async (step) => { const contract = await deploy(chainId, f.treasury, list, BigInt(Math.round(Number(f.cap) * 1e6)), BigInt(Math.round(Number(f.deposit) * 1e6)), step, (x) => api("staff/settings", {contract: x, chainId: String(chainId)})); await saved(); toast(`Deployed at ${contract}`); }) : ask("wallet")}>{busy || (!wallet ? "Connect wallet" : halfDeployed() ? "Continue the deployment" : `Deploy on ${NETWORK}`)}</button>
+    {!busy && halfDeployed() && <p className="mute">Your last deployment stopped halfway. Continue goes on from there, without paying again. <button type="button" className="copy" onClick={() => { if (confirm("Forget the half-finished deployment and start again? You pay the network fee again.")) { forgetDeploy(); setF({...f}); } }}>Start again</button></p>}</div>;
 }

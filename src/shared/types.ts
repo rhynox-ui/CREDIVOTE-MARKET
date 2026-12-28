@@ -47,3 +47,7 @@ export const stateQuestion = (state: string) => ({
   rules: `This is about the presidential election only. The answer is the candidate with the most valid votes in ${place(state)}, in the state result INEC announces for the first round of the 2027 presidential election. It doesn't matter who wins the whole country. If two candidates tie for first place, or INEC announces no result for ${place(state)}, the question is void. ${COURT}`,
   source: "INEC's state result for the presidential election (inecnigeria.org)", keywords: "",
 });
+
+/** How far the public source code of one contract is. `scan`: passed on to Basescan. */
+export interface Source { ok: boolean; job: string; scan: string; err: string }
+export interface Proof { contract: string; vault: string; market: Source; safe: Source; tries: number; at: number }
