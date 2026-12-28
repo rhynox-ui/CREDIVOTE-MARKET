@@ -90,6 +90,7 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
   if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
   const labels = (Array.isArray(b.answers) ? b.answers : []).map((x) => String(x).trim()).filter(Boolean);
   if (labels.length === 1 || labels.length > 20 || labels.some((l) => l.length > 60) || new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) throw new Bad("Write 2 to 20 different answers, or none for a Yes or No question.");
+  if (await db.prepare("SELECT 1 x FROM events WHERE title=? COLLATE NOCASE AND closes_at>? AND hidden=0").bind(title, t).first()) throw new Bad("That question is already open.");
   const multi = labels.length > 0, {y, n} = await pool(db, labels.length);
   const e = await db.prepare("INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id")
     .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t).first<{id: number}>();

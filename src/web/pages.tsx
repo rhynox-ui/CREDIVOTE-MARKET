@@ -17,6 +17,8 @@ export function Home() {
   const list = all.filter((e) => (!e.state || q.trim() || sort === "done" || cat === "Saved") && (cat === "Saved" ? sort === "done" ? !isOpen(e) : true : sort === "done" ? !isOpen(e) : isOpen(e)) && (cat === "All" || (cat === "Saved" ? saved.includes(e.id) : e.category === cat)) && `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => sort === "soon" ? a.closesAt - b.closesAt : sort === "new" ? b.createdAt - a.createdAt : sort === "done" ? b.closesAt - a.closesAt : vol(b) - vol(a));
   const plain = cat === "All" && !q && sort === "top";
+  // On the first view the random ones get their own section, so they are not listed twice.
+  const random = plain ? list.filter((e) => e.category === "Random") : [], main = plain ? list.filter((e) => e.category !== "Random") : list;
   const explore = () => { const t = document.getElementById("markets"); t?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };
   return <>
     {plain && <><div className="first"><section className="hero">
@@ -30,7 +32,8 @@ export function Home() {
     <nav className="cats" id="markets" aria-label="Subjects">{["All", ...CATEGORIES, "Saved"].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
     <div className="find"><input type="search" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
       <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order"><option value="top">Most traded</option><option value="new">Newest</option><option value="soon">Closing soon</option><option value="done">Finished</option></select></div>
-    {list.length ? <div className="cards">{list.map((e) => <Card key={e.id} e={e} />)}</div> : <p className="empty">{cat === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}</>}
+    {main.length ? <div className="cards">{main.map((e) => <Card key={e.id} e={e} />)}</div> : random.length ? null : <p className="empty">{cat === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}</>}
+    {random.length > 0 && <section><header className="h"><h2>Random</h2>{random.length > 6 && <Link to="/?s=Random">See all {random.length}</Link>}</header><p className="sub">Weather, light, holidays, anything we find interesting.</p><div className="cards">{random.slice(0, 6).map((e) => <Card key={e.id} e={e} />)}</div></section>}
     {plain && news.length > 0 && <section><header className="h"><h2>Nigerian news</h2><Link to="/news">See all</Link></header><News lead list={news.slice(0, 5)} /></section>}
   </>;
 }
@@ -41,7 +44,7 @@ export function NewsPage() {
   const one = moves.filter((x, i) => moves.findIndex((y) => y.e.id === x.e.id) === i).slice(0, 6), list = d?.news.filter((n) => cat === "All" || n.category === cat) ?? [];
   return <><h1>News</h1><p className="sub">Nigerian headlines, next to what people think will happen.</p>
     {one.length > 0 && <section><h2>Moving today</h2><ul className="moves">{one.map(({e, m, p, change}) => <li key={e.id}><Link to={`/q/${e.id}`}><span>{e.icon || "🗳️"} {e.title}{m.label && <small>{m.label}</small>}</span><b>{pct(p)}</b><Change v={change} /></Link></li>)}</ul></section>}
-    <section><h2>Headlines</h2><nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
+    <section><h2>Headlines</h2><nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES.filter((c) => c !== "Random")].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
       {err ? <p className="empty">{err}</p> : !d ? <p className="empty">Loading…</p> : list.length ? <><News lead list={list.slice(0, show)} />{list.length > show && <button className="btn line wide" onClick={() => setShow(show + 20)}>Show more</button>}</> : <p className="empty">No headlines here yet. New ones come in every few minutes.</p>}</section></>;
 }
 

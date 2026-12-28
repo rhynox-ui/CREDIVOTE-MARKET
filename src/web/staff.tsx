@@ -12,11 +12,11 @@ export default function Staff() {
     <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>
     <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
   const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
-  const tabs = [s.creator && ["create", "Create"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
+  const tabs = [s.creator && ["create", "Create"], s.creator && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
   const now = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0], p = {d, load: desk.load};
   return <><header className="h"><h1>Staff</h1><span className="mute">Signed in: {s.name}</span></header>
     <nav className="cats">{tabs.map(([k, t]) => <button key={k} className={k === now ? "on" : ""} onClick={() => setTab(k)}>{t}</button>)}</nav>
-    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : <Dev {...p} />}</>;
+    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : <Dev {...p} />}</>;
 }
 type P = {d: Desk; load: () => Promise<void>};
 
@@ -56,6 +56,43 @@ function Create({d, load, next}: P & {next: () => void}) {
     {gaps && <p className="warn">Fill in everything in [brackets] first.</p>}
     <button className="btn main" disabled={!!busy || gaps}>{busy || "Publish with free points"}</button>
     <p className="mute">{d.settings.contract ? "After this you can open it in USDC too, from Questions." : "It can be opened in USDC later, once the contract is deployed."}</p></form></>;
+}
+
+/** Ready to publish as they are: each one is dated `d`, and closes before anyone can know the answer. */
+const day = (t: number) => new Date(t).toLocaleDateString("en-GB", {weekday: "long", day: "numeric", month: "long", year: "numeric"});
+const midnight = (days: number) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() + days); return d.getTime(); };
+interface Quick { title: string; icon: string; yes: string; source: string; closes: string; answers: string }
+const at = (t: number) => local(new Date(t).toISOString());
+const IDEAS: ((d: number) => Quick)[] = [
+  (d) => ({title: `Will it rain in Lagos on ${day(d)}?`, icon: "🌧️", yes: `Yes if the hourly history for Lagos on ${day(d)} shows rain, drizzle or a thunderstorm in any hour from 00:00 to 23:59 Nigerian time. Anything else is No.`, source: "timeanddate.com, past weather in Lagos", closes: at(d), answers: ""}),
+  (d) => ({title: `Will the national grid collapse before ${day(d)}?`, icon: "💡", yes: `Yes if the grid operator (NISO) confirms a full or partial collapse of the national grid that happened after this question opened and before ${day(d)}, 00:00 Nigerian time. Otherwise No.`, source: "Statements by NISO, the grid operator", closes: at(d), answers: ""}),
+  (d) => ({title: `Will Maiduguri reach 38°C on ${day(d)}?`, icon: "🌡️", yes: `Yes if the highest temperature recorded for Maiduguri on ${day(d)} is 38°C or more. Otherwise No.`, source: "timeanddate.com, past weather in Maiduguri", closes: at(d), answers: ""}),
+  (d) => ({title: `Will the Federal Government declare an extra public holiday before ${day(d)}?`, icon: "📅", yes: `Yes if the Ministry of Interior announces, after this question opened and before ${day(d)}, 00:00 Nigerian time, a national public holiday that was not already on the official calendar. A day added for a religious or yearly holiday counts. A holiday in only some states doesn't.`, source: "Federal Ministry of Interior", closes: at(d), answers: ""}),
+  (d) => ({title: `Which city will be hottest on ${day(d)}?`, icon: "☀️", yes: `The answer is the city with the highest temperature recorded on ${day(d)}. If two or more share the highest figure, the question is void.`, source: "timeanddate.com, past weather for each city", closes: at(d), answers: "Lagos\nAbuja\nKano\nMaiduguri\nPort Harcourt\nSokoto"}),
+];
+const UNDECIDED = "If this source can't settle it within 7 days after trading closes, the question is void.";
+
+const BLANK = (): Quick => ({title: "", icon: "🎲", yes: "", source: "", closes: at(midnight(7)), answers: ""});
+function Random({d, load}: P) {
+  const {toast, reload} = useApp(), [f, setF] = useState(BLANK), [several, setSeveral] = useState(false), [idea, setIdea] = useState(0), [busy, run] = useBusy();
+  const set = (k: keyof Quick) => (e: {target: {value: string}}) => setF({...f, [k]: e.target.value});
+  const answers = several ? f.answers.split("\n").map((x) => x.trim()).filter(Boolean) : [], open = d.events.filter((e) => e.category === "Random" && isOpen(e) && !e.hidden).length;
+  const give = () => { const q = IDEAS[idea % IDEAS.length]!(midnight(3 + (idea % 5))); setF(q); setSeveral(!!q.answers); setIdea(idea + 1); };
+  return <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => {
+      await api("staff/create", {title: f.title, icon: f.icon, category: "Random", answers, rules: `${f.yes.trim()} ${UNDECIDED}`, source: f.source, closesAt: Math.floor(new Date(f.closes).getTime() / 1000), keywords: ""});
+      toast("Published in Random."); setF(BLANK()); setSeveral(false); await Promise.all([load(), reload()]); }); }}>
+    <div><p>Ask about anything. It appears in the Random section of the home page{open > 0 && `, next to ${open} open now`}. To close, hide or open one in USDC, go to Questions.</p>
+      <div className="chips"><button type="button" onClick={give}>🎲 {idea ? "Another idea" : "Give me an idea"}</button></div></div>
+    <div className="qrow"><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label><label>Question<input value={f.title} onChange={set("title")} minLength={10} maxLength={140} placeholder="Will it rain in Lagos on Friday?" required /></label></div>
+    <div className="chips" role="group" aria-label="Kind of question"><button type="button" aria-pressed={!several} className={several ? "" : "on"} onClick={() => setSeveral(false)}>Yes or No</button><button type="button" aria-pressed={several} className={several ? "on" : ""} onClick={() => setSeveral(true)}>Several answers</button></div>
+    {several && <label>Answers, one per line<small>If something not on the list could happen, add "Something else".</small><textarea rows={5} value={f.answers} onChange={set("answers")} required /></label>}
+    <label>{several ? "How is the right answer decided?" : "What makes it Yes?"}<small>Be exact, so two people reading it would never disagree. It can't be changed later.</small><textarea rows={4} value={f.yes} onChange={set("yes")} minLength={20} maxLength={2800} required /></label>
+    <p className="mute">Added for you: "{UNDECIDED}"</p>
+    <label>Where the result comes from<input value={f.source} onChange={set("source")} minLength={3} maxLength={200} placeholder="A website or office anyone can check" required /></label>
+    <label>Trading closes (your local time)<small>Before the answer can be known.</small><input type="datetime-local" value={f.closes} onChange={set("closes")} required /></label>
+    <div className="chips">{([["Tomorrow", 1], ["3 days", 3], ["1 week", 7], ["1 month", 30]] as const).map(([t, n]) => <button type="button" key={t} onClick={() => setF({...f, closes: at(midnight(n))})}>{t}</button>)}</div>
+    <p className="mute">Don't ask about someone dying, being hurt or arrested, or about private people.</p>
+    <button className="btn main" disabled={!!busy || (several && answers.length < 2)}>{busy || "Publish with free points"}</button></form>;
 }
 
 function Questions({d, load}: P) {

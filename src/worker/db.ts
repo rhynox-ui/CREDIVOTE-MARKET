@@ -45,7 +45,7 @@ export async function ensureTables(db: D1Database) {
 
 export const DEFAULTS = {
   real: "0", paused: "0", chainId: "84532", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2", blocked: "US,CU,IR,KP,SY",
-  "fee.Politics": "400", "fee.Sports": "500", "fee.Economy": "400", "fee.Crypto": "700", "fee.Culture": "500",
+  "fee.Politics": "400", "fee.Sports": "500", "fee.Economy": "400", "fee.Crypto": "700", "fee.Culture": "500", "fee.Random": "500",
 };
 export type Settings = Record<keyof typeof DEFAULTS, string>;
 export async function settings(db: D1Database): Promise<Settings> {

@@ -382,3 +382,14 @@ test("a removed approver's vote no longer counts for points", async () => {
   await x.call("staff/person", {address: acc.address, name: "Two", creator: false, approver: false}, x.boss);
   assert.equal((await x.call("staff/vote", {event: id, answer: "void"}, x.boss)).decided, false);
 });
+
+test("random questions: their own subject, only from people on the list", async () => {
+  const x = await app(), ada = await x.join("Ada");
+  const q = {title: "Will it rain in Lagos on Friday?", icon: "🌧️", category: "Random", answers: [], rules: "Yes if the hourly history shows rain in any hour. Otherwise No.", source: "timeanddate.com", closesAt: now() + 86400, keywords: ""};
+  assert.equal((await x.call("staff/create", q, ada)).status, 401);
+  const {id} = await x.call("staff/create", q, x.boss);
+  assert.equal((await x.call("home")).events.find((e: any) => e.id === id).category, "Random");
+  assert.equal((await x.call("staff/create", q, x.boss)).status, 400);
+  assert.equal((await x.call("staff/desk", null, x.boss)).settings["fee.Random"], "500");
+  assert.equal((await x.call("trade", {market: 1, yes: true, buy: true, amount: 10e6}, ada)).me.positions.length, 1);
+});

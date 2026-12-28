@@ -71,3 +71,4 @@ code{font:.9em ui-monospace,Menlo,Consolas,monospace;background:#eef5f0;border-r
 @media(max-width:1380px){.free{display:none}}
 .foot>.cols,.foot>.fine{width:100%}
 .three.duo{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);margin-top:14px}.note .btn.line{background:#fff}.chips .go-in{background:var(--deep);color:#fff;min-height:44px;padding:0 18px;border-radius:10px;font-weight:650;font-size:1rem}.chips .go-in:hover:enabled{background:#013e16}@media(max-width:700px){.three.duo{grid-template-columns:minmax(0,1fr)}}
+.qrow{display:grid;grid-template-columns:76px minmax(0,1fr);gap:14px;align-items:end}.qrow input{text-overflow:ellipsis}section>.h+.sub{margin-top:-8px}

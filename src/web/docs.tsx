@@ -78,6 +78,8 @@ const Questions = () => <><p className="lead-p">Three kinds of question, one rul
   <H>State questions</H>
   <p>There is one for each of the 36 states and the FCT: which presidential candidate gets the most valid votes there, in the result INEC announces for the first round. It says nothing about who becomes president. A candidate can win your state and lose the country, and the two questions pay separately.</p>
   <p>This is only about the presidential vote. Governorship elections are not part of it.</p>
+  <H>Random questions</H>
+  <p>Anything that fits nowhere else: whether it will rain in Lagos on Friday, whether the national grid will fail this month. They have their own section on the home page and work like every other question, with written rules and a named source.</p>
   <H>"Another candidate"</H><p>Covers every name on INEC's final list that doesn't have its own line. If one of them wins, "Another candidate" pays.</p>
   <H>How a good rule reads</H>
   <p>Before you trade, find three things in the rules: what must happen, by when, and who announces it. For the presidential election that is the candidate INEC officially declares and returns as winner. A run-off counts. Later court cases don't change the result.</p>

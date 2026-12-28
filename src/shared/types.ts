@@ -1,7 +1,7 @@
-export const CATEGORIES = ["Politics", "Sports", "Economy", "Crypto", "Culture"] as const;
+export const CATEGORIES = ["Politics", "Sports", "Economy", "Crypto", "Culture", "Random"] as const;
 export type Category = (typeof CATEGORIES)[number];
 /** Fee rate in basis points: fee = shares x rate x price x (1 - price). Same model and levels as Polymarket. */
-export const FEE_RATES: Record<Category, number> = {Politics: 400, Sports: 500, Economy: 400, Crypto: 700, Culture: 500};
+export const FEE_RATES: Record<Category, number> = {Politics: 400, Sports: 500, Economy: 400, Crypto: 700, Culture: 500, Random: 500};
 export const YES = 1, NO = 2, VOID = 3;
 
 export interface ChainState { id: number; yes: number; no: number; volume: number; fees: number; closeTime: number; rate: number; proposed: number; round: number; readyAt: number; result: number; held: number }
