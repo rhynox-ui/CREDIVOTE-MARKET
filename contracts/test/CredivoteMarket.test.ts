@@ -333,6 +333,11 @@ describe("CredivoteMarket", () => {
     await m.connect(x.a1).vote([1], [2]); expect((await m.getMarkets([1])).list[0].proposed).to.equal(2);
   });
 
+  it("ETH sent by mistake is refused by both contracts, so it never gets stuck", async () => {
+    const x = await loadFixture(setup);
+    for (const to of [x.m, x.vault]) for (const data of ["0x", "0x12345678"]) await expect(x.ann.sendTransaction({to, value: 1n, data})).to.be.reverted;
+  });
+
   it("the vault is Gnosis Conditional Tokens, byte for byte", async () => {
     const x = await loadFixture(setup);
     expect(await ethers.provider.getCode(x.vault)).to.equal(VAULT.deployedBytecode);
