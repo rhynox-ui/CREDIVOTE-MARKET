@@ -1,5 +1,5 @@
 import {price} from "../shared/math.ts";
-import {type Category, type ChainState, type Config, type EventView, type NewsView, type Stats} from "../shared/types.ts";
+import {type Category, type ChainState, type Config, type EventView, type Faces, type NewsView, type Stats} from "../shared/types.ts";
 import {link, reader, syncNow} from "./chain.ts";
 import {verify} from "./verify.ts";
 import {Bad, ensureTables, now, settings, type Env, type Settings} from "./db.ts";
@@ -16,9 +16,9 @@ const config = async (db: D1Database, country = "") => configOf(await settings(d
 
 export async function events(db: D1Database, where = "e.hidden=0", ...args: (number | string)[]): Promise<EventView[]> {
   const t = now() - 86400;
-  const pick = `SELECT e.id FROM events e WHERE ${where} ORDER BY e.done, e.featured DESC, e.created_at DESC LIMIT 200`;
+  const pick = `SELECT e.id FROM events e WHERE ${where} ORDER BY e.done, e.featured DESC, e.created_at DESC LIMIT 400`;
   const [es, ms, old] = await db.batch([
-    db.prepare(`SELECT * FROM events e WHERE ${where} ORDER BY e.done, e.featured DESC, e.created_at DESC LIMIT 200`).bind(...args),
+    db.prepare(`SELECT * FROM events e WHERE ${where} ORDER BY e.done, e.featured DESC, e.created_at DESC LIMIT 400`).bind(...args),
     db.prepare(`SELECT id, event_id, label, y, n, vol, result, chain FROM markets WHERE event_id IN (${pick}) ORDER BY id`).bind(...args),
     // The last price from before 24 hours ago, for the daily change.
     db.prepare(`SELECT market_id, real, p, MAX(at) FROM prices WHERE at<=${t} AND market_id IN (SELECT id FROM markets WHERE event_id IN (${pick})) GROUP BY market_id, real`).bind(...args),
@@ -52,12 +52,14 @@ const VOTE = /\b(2027|inec|elections?|electoral|electorate|campaigns?|rall(y|ies
 export const aboutVote = (n: {title: string; pinned?: boolean; eventId?: number | null}) => !!n.pinned || !!n.eventId || VOTE.test(n.title);
 const voteNews = async (db: D1Database, limit: number) => (await news(db, `n.category='Politics' AND ${SEEN}`, 200)).filter(aboutVote).slice(0, limit);
 
+/** The 109 Senate seats have their own page, so the home page stays light. */
+const SEAT = "e.title LIKE 'Who will win the % Senate seat in 2027?'";
 let cached: {db: D1Database; at: number; v: Stats} | null = null;
 /** Counting every trader reads the whole table, so twice a minute is enough. */
 async function homeStats(db: D1Database): Promise<Stats> {
   const t = now();
   if (cached?.db === db && t - cached.at < 30) return cached.v;
-  const v = (await db.prepare("SELECT (SELECT COUNT(DISTINCT user_id) FROM trades) traders, (SELECT COALESCE(SUM(amount),0) FROM trades WHERE at>?) today").bind(t - 86400).first<Stats>())!;
+  const v = (await db.prepare(`SELECT (SELECT COUNT(DISTINCT user_id) FROM trades) traders, (SELECT COALESCE(SUM(amount),0) FROM trades WHERE at>?) today, (SELECT COUNT(*) FROM events e WHERE e.hidden=0 AND e.done=0 AND e.closes_at>? AND ${SEAT}) seats`).bind(t - 86400, t).first<Stats>())!;
   cached = {db, at: t, v};
   return v;
 }
@@ -75,13 +77,26 @@ async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
   const s = await settings(db), only = s.focus !== "all";
-  const [faces, stats, list, stories] = await Promise.all([staff.faces(db), homeStats(db), only ? events(db, "e.hidden=0 AND e.category='Politics'") : events(db), only ? voteNews(db, 12) : news(db, mixed(3), 30)]);
-  const v = {front: staff.frontOf(s.front, s.focus), faces, stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
+  const [faces, stats, list, stories] = await Promise.all([staff.faces(db), homeStats(db), events(db, `e.hidden=0 AND NOT (${SEAT})${only ? " AND e.category='Politics'" : ""}`), only ? voteNews(db, 12) : news(db, mixed(3), 30)]);
+  const v = {front: staff.frontOf(s.front, s.focus), faces: facesOf(faces, list, true), stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
   front = {db, at: Date.now(), v};
   return v;
 }
+/** Only the photos these questions show, and on the home page those of the governors. */
+function facesOf(all: Faces, list: EventView[], states = false) {
+  const need = new Set(list.flatMap((e) => e.markets.map((m) => m.label.toLowerCase())));
+  return Object.fromEntries(Object.entries(all).filter(([k]) => need.has(k) || (states && k.startsWith("governor of "))));
+}
+let seats: {db: D1Database; at: number; v: object} | null = null;
+async function senate(db: D1Database) {
+  if (seats?.db === db && Date.now() - seats.at < 10_000) return seats.v;
+  const [all, list] = await Promise.all([staff.faces(db), events(db, `e.hidden=0 AND ${SEAT}`)]);
+  const v = {faces: facesOf(all, list), events: list.map((e) => ({...e, rules: "", source: "", keywords: ""}))};
+  seats = {db, at: Date.now(), v};
+  return v;
+}
 interface Kept { at: number; v: object; s: Settings }
-const KEPT = "https://kept.credivote/home4";
+const KEPT = "https://kept.credivote/home5";
 /** The home page's content for the first view, from Cloudflare's nearest cache. An older copy is given at once and renewed behind it; the page asks for the newest numbers itself right after. */
 async function first(env: Env, later: (p: Promise<unknown>) => void): Promise<Kept> {
   const cache = typeof caches === "undefined" ? null : (caches as unknown as {default: Cache}).default;
@@ -117,6 +132,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
 
   switch (`${req.method} ${path}`) {
     case "GET home": return {config: await config(db, req.cf?.country), ...await home(db)};
+    case "GET senate": return senate(db);
     case "GET news": return {news: (await settings(db)).focus === "all" ? await news(db, mixed(40), 200) : await voteNews(db, 120)};
     case "GET leaders": return {leaders: await points.leaders(db, url.searchParams.get("period") ?? "", url.searchParams.get("by") ?? "")};
     case "GET activity": return {trades: await points.activity(db)};
@@ -138,9 +154,9 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     case "GET staff/me": return who();
     case "GET staff/desk": {
       const s = await who();
-      const [ev, votes, set, nw, feeds] = await Promise.all([events(db, "1=1"), db.prepare("SELECT v.event_id event, v.address, v.answer FROM votes v JOIN events e ON e.id=v.event_id WHERE e.done=0").all(), settings(db), news(db, "1=1", 40), db.prepare("SELECT k, v FROM settings WHERE k LIKE 'feed.%'").all<{k: string; v: string}>()]);
+      const [faces, ev, votes, set, nw, feeds] = await Promise.all([staff.faces(db), events(db, "1=1"), db.prepare("SELECT v.event_id event, v.address, v.answer FROM votes v JOIN events e ON e.id=v.event_id WHERE e.done=0").all(), settings(db), news(db, "1=1", 40), db.prepare("SELECT k, v FROM settings WHERE k LIKE 'feed.%'").all<{k: string; v: string}>()]);
       const seen = new Map(feeds.results.map((r) => [r.k.slice(5), r.v]));
-      return {staff: s, events: ev, votes: votes.results, settings: set, news: nw, feeds: FEEDS.map((f) => ({name: f.name, v: seen.get(f.name) ?? ""}))};
+      return {faces, staff: s, events: ev, votes: votes.results, settings: set, news: nw, feeds: FEEDS.map((f) => ({name: f.name, v: seen.get(f.name) ?? ""}))};
     }
     case "POST staff/create": return staff.createEvent(db, await who("creator"), b);
     case "POST staff/face": await staff.saveFace(db, await who("creator"), b); return {ok: true};
@@ -179,7 +195,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     if (!e) throw new Bad("Question not found.", 404);
     const days = {"1d": 1, "1w": 7, "1m": 30}[url.searchParams.get("range") ?? ""], from = days ? now() - days * 86400 : e.createdAt;
     const real = url.searchParams.get("real") === "1" ? 1 : 0;
-    return {event: e, config: await config(db, req.cf?.country), history: await history(db, id, real, from), news: await news(db, `${SEEN} AND n.event_id=?`, 8, id), trades: await points.eventTrades(db, id), holders: await points.holders(db, id), comments: await points.comments(db, id)};
+    return {faces: facesOf(await staff.faces(db), [e]), event: e, config: await config(db, req.cf?.country), history: await history(db, id, real, from), news: await news(db, `${SEEN} AND n.event_id=?`, 8, id), trades: await points.eventTrades(db, id), holders: await points.holders(db, id), comments: await points.comments(db, id)};
   }
   const p = !post && /^user\/(\d{1,12})$/.exec(path);
   if (p) return points.profile(db, Number(p[1]));

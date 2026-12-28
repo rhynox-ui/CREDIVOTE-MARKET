@@ -81,12 +81,15 @@ const Questions = () => <><p className="lead-p">One rule for every question: the
   <p>Because the lines trade separately, their chances may add up to a little more or less than 100%. When they are far off, someone can profit by buying the cheap side, which pulls them back.</p>
   <H>State questions</H>
   <p>There is one for each of the 36 states and the FCT: which presidential candidate gets the most valid votes there, in the result INEC announces for the first round. It says nothing about who becomes president. A candidate can win your state and lose the country, and the two questions pay separately.</p>
-  <p>This is only about the presidential vote. Governorship elections are not part of it.</p>
+  <p>This is only about the presidential vote. The photo beside each state is its governor today, not a candidate in the question.</p>
+  <H>Governor and Senate questions</H>
+  <p>28 states elect a governor on 6 February 2027. The other 8 vote in a different year. All 109 Senate seats are decided on 16 January, the same day as the presidential vote. Each question lists the candidates of the big parties by name, and the rules name everyone else on INEC's list.</p>
+  <p>Some candidates are being challenged in court. If a party or a court replaces one, the line stays with the party: your shares stay as they are and we change the name.</p>
   <H>"Another candidate"</H><p>Covers every name on INEC's final list that doesn't have its own line. If one of them wins, "Another candidate" pays.</p>
   <H>How a good rule reads</H>
   <p>Before you trade, find three things in the rules: what must happen, by when, and who announces it. For the presidential election that is the candidate INEC officially declares and returns as winner. A run-off counts. Later court cases don't change the result.</p>
   <H>Who can open a question</H>
-  <p>Only our team and people we have chosen. Everyone sees the same rules from the first trade to the last, because the title and rules can't be edited after a question opens. For USDC questions a fingerprint of the text is also stored on Base, so a change would show.</p>
+  <p>Only our team and people we have chosen. Everyone sees the same rules from the first trade to the last, because the title and rules can't be edited after a question opens. Only a replaced candidate's name can change. For USDC questions a fingerprint of the text is also stored on Base, so a change would show.</p>
   <p>Have an idea for a question? Send it to <Out to="https://x.com/Creditvote">@Creditvote on X</Out> with the source that would settle it.</p></>;
 
 const Results = () => <><p className="lead-p">What happens between the last trade and the payout, and what you can do if you think we got it wrong.</p>

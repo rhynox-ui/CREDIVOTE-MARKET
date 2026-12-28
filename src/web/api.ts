@@ -13,8 +13,8 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   return d;
 }
 export interface Home { front: Front; faces?: Faces; config: Config; stats: Stats; events: EventView[]; news: NewsView[] }
-export interface EventPage { event: EventView; config: Config; history: {m: number; t: number; p: number}[]; news: NewsView[]; trades: Act[]; holders: Holder[]; comments: CommentView[] }
-export interface Desk { staff: Staff; events: EventView[]; votes: {event: number; address: string; answer: string}[]; settings: Record<string, string>; news: NewsView[]; feeds: {name: string; v: string}[] }
+export interface EventPage { faces?: Faces; event: EventView; config: Config; history: {m: number; t: number; p: number}[]; news: NewsView[]; trades: Act[]; holders: Holder[]; comments: CommentView[] }
+export interface Desk { faces: Faces; staff: Staff; events: EventView[]; votes: {event: number; address: string; answer: string}[]; settings: Record<string, string>; news: NewsView[]; feeds: {name: string; v: string}[] }
 export type {Me};
 
 export const pts = (n: number) => (n / 1e6).toLocaleString("en", {maximumFractionDigits: Math.abs(n) < 1e8 ? 1 : 0});

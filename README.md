@@ -71,11 +71,8 @@ The home banner uses art supplied by the project owner. The state map is simplif
 
 News pictures load from the publishers. `contracts/vendor/ConditionalTokens.json` is the build Gnosis published (LGPL-3.0, licence beside it).
 
-## Photos of candidates
+## Photos of candidates, governors and questions
 
-Files in `public/faces` come from Wikimedia Commons and are cropped. Staff can replace them in Staff, Questions, "Photos of the answers".
+Files in `public/faces` and `public/pics` come from Wikimedia Commons and are cropped. Who made each one, its licence and a link are in `src/shared/faces.ts` and `src/shared/pics.ts`, and the site shows them under "Photo credits". Staff can replace a photo in Staff, Questions.
 
-- `tinubu.webp`: [Nosa Asemota](https://commons.wikimedia.org/wiki/File:Bola_Tinubu_portrait_(cropped).jpg), CC BY-SA 4.0
-- `atiku.webp`: [Etauso](https://commons.wikimedia.org/wiki/File:Atiku_Abubakar_2023.jpg), CC0
-- `obi.webp`: [Dgr8Josh](https://commons.wikimedia.org/wiki/File:H.E._Peter_Obi_(cropped).jpg), CC BY 4.0
-- `sowore.webp`: [Mohamed Nanabhay](https://commons.wikimedia.org/wiki/File:Omoyele_Sowore_(29682338514).jpg), CC BY 2.0, 2016
+The candidates are in `src/shared/races.ts`, from INEC's final lists as copied by ngelections.com. Staff can change a name when a party or a court replaces a candidate.

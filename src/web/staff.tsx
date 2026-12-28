@@ -1,6 +1,6 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
-import {useState, type ReactNode} from "react";
-import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, governorQuestion, GOVERNORS, GUBER, OTHERS, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
+import {useEffect, useState, type ReactNode} from "react";
+import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, governorOf, GOVERNORS, GUBER, OTHERS, FEE_RATES, SITTING, sitting, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
@@ -10,7 +10,8 @@ import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, canPostpone, d
 import {NETWORK, SCAN} from "./wallet.ts";
 
 export default function Staff() {
-  const {me, ask, config} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk").catch((e: Error & {status?: number}) => { if (e.status === 401) { store.set("cv.staff", null); throw new Error(""); } throw e; }); }, [me], 60_000);
+  const {me, ask, config, addFaces} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk").catch((e: Error & {status?: number}) => { if (e.status === 401) { store.set("cv.staff", null); throw new Error(""); } throw e; }); }, [me], 60_000);
+  useEffect(() => { if (desk.d) addFaces(desk.d.faces, true); }, [desk.d]);
   // A slow answer is not a missing sign-in: say which of the two it is.
   if (!desk.d && store.get("cv.staff")) return <><h1>Staff</h1><p className="empty">{desk.err || "Opening the staff page…"}</p>{desk.err && <button className="btn main" onClick={() => void desk.load()}>Try again</button>}</>;
   if (!desk.d) return <><h1>Staff</h1><p className="sub">Only for wallets the owner has added.</p>
@@ -45,7 +46,7 @@ const TEMPLATES: [string, Form][] = [
   ["📈 Up or down", {title: "Will [Bitcoin] end higher on [date]?", icon: "📈", category: "Crypto", answers: "", rules: "Yes if the closing price for [date] is higher than the closing price of the day before. If it is the same or lower, the answer is No.", source: "", closes: "", keywords: ""}],
   ["🎵 Award", {title: "Who will win [award] at [show]?", icon: "🎵", category: "Culture", answers: "[name]\n[name]\nSomeone else", rules: "The winner is whoever the organisers announce as the winner of [award] at [show]. If two people share it, or the award isn't given by [date], the question is void.", source: "The organisers' official announcement", closes: "", keywords: ""}],
 ];
-const governor = (state: string): Form => { const {answers, ...q} = governorQuestion(state); return {...q, category: "Politics", answers: answers.join("\n"), closes: local(new Date(GUBER * 1000).toISOString()), due: local("2027-02-09T22:59:00Z")}; };
+const governor = (state: string): Form => { const {answers, closesAt: _c, due: _d, image: _i, ...q} = ELECTION.find((x) => governorOf(x.title) === state)!; return {...q, answers: answers.join("\n"), closes: local(new Date(GUBER * 1000).toISOString()), due: local("2027-02-09T22:59:00Z")}; };
 
 const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 /** Our own calendar: the browser inside a wallet app often doesn't open the phone's. `value` is local time, as in 2027-01-16T08:00. */
@@ -91,13 +92,20 @@ function Photo({value, set}: {value: string; set: (v: string) => void}) {
     {!value.startsWith("data:") && <label>Or paste a picture link<input type="url" value={value} onChange={(e) => set(e.target.value.trim())} maxLength={500} placeholder="https://" /></label>}</div>;
 }
 /** One photo for each answer. Saved at once, and used on every question with the same answer. */
-function AnswerPhotos({labels}: {labels: string[]}) {
+function AnswerPhotos({labels, title = "Photos of the answers", names, after}: {labels: string[]; title?: string; names?: (l: string) => string | undefined; after?: () => Promise<unknown>}) {
   const {faces, reload, toast} = useApp(), [busy, run] = useBusy(), [at, setAt] = useState(""), [link, setLink] = useState(""), [credit, setCredit] = useState("");
-  const save = (label: string, photo: string, by = "") => run("Saving…", async () => { await api("staff/face", {label, photo, credit: by}); await reload(); setAt(""); setLink(""); setCredit(""); toast(photo ? `The photo of ${split(label).name} is on.` : "The photo is gone."); });
-  return <details className="faces"><summary>Photos of the answers ({labels.filter((l) => faces[l.toLowerCase()]).length} of {labels.length})</summary><p className="mute">Saved at once, and used on every question with the same answer. Only use photos you are allowed to use.</p>
-    <ul>{labels.map((l) => { const has = faces[l.toLowerCase()]; return <li key={l}><Face label={l} /><b>{l}</b><button type="button" onClick={() => { setAt(at === l ? "" : l); setLink(""); setCredit(has?.credit ?? ""); }}>{has ? "Change" : "Add"}</button>
+  const save = (label: string, photo: string, by = "") => run("Saving…", async () => { await api("staff/face", {label, photo, credit: by}); await Promise.all([reload(), after?.()]); setAt(""); setLink(""); setCredit(""); toast(photo ? `The photo of ${names?.(label) ?? split(label).name} is on.` : "The photo is gone."); });
+  return <details className="faces"><summary>{title} ({labels.filter((l) => faces[l.toLowerCase()]).length} of {labels.length})</summary><p className="mute">Saved at once, and used on every question with the same answer. Only use photos you are allowed to use.</p>
+    <ul>{labels.map((l) => { const has = faces[l.toLowerCase()]; return <li key={l}><Face label={l} name={names?.(l)} /><b>{names?.(l) ?? l}{names && <small>{l.replace(/^governor of /i, "")}</small>}</b><button type="button" onClick={() => { setAt(at === l ? "" : l); setLink(""); setCredit(has?.credit ?? ""); }}>{has ? "Change" : "Add"}</button>
       {at === l && <div className="photo"><label>Photo by<small>Leave empty if the photo is yours.</small><input value={credit} onChange={(e) => setCredit(e.target.value)} maxLength={160} placeholder="Name of the photographer, licence" /></label><div className="chips"><label className="pick-photo">{busy || "Choose a photo"}<input type="file" accept="image/*" aria-label={`Photo of ${l}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void shrink(f, true).then((s) => save(l, s, credit), (x: Error) => toast(x.message, true)); }} /></label>{has && <button type="button" disabled={!!busy} onClick={() => save(l, "")}>Remove photo</button>}</div>
         <label>Or paste a picture link<input type="url" value={link} onChange={(e) => setLink(e.target.value.trim())} maxLength={500} placeholder="https://" /></label>{link && <button type="button" className="btn line" disabled={!!busy} onClick={() => save(l, link, credit)}>Use this link</button>}</div>}</li>; })}</ul></details>;
+}
+/** For when a party or a court replaces a candidate. The party can't change. */
+function Names({e, save, busy}: {e: EventView; save: (names: Record<number, string>) => void; busy: boolean}) {
+  const list = e.markets.filter((m) => split(m.label).party), [v, setV] = useState<Record<number, string>>({});
+  const now = Object.fromEntries(list.filter((m) => v[m.id]?.trim() && v[m.id]!.trim() !== split(m.label).name).map((m) => [m.id, `${v[m.id]!.trim()} (${split(m.label).party})`])), n = Object.keys(now).length;
+  return !list.length ? null : <details className="faces"><summary>Names of the candidates</summary><p className="mute">Change a name when a party or a court replaces a candidate. Trades stay with the party. A photo belongs to one name, so add one for the new candidate.</p>
+    {list.map((m) => <label key={m.id}>{split(m.label).party}<input value={v[m.id] ?? split(m.label).name} maxLength={50} onChange={(x) => setV({...v, [m.id]: x.target.value})} /></label>)}<button type="button" className="btn line" disabled={busy || !n} onClick={() => confirm(`Change ${Object.values(now).join(", ")}?`) && save(now)}>Save names</button></details>;
 }
 /** Asks once more when the server finds a very similar question. */
 async function publish(body: object) {
@@ -181,7 +189,7 @@ function Random({d, load}: P) {
     <button className="btn main" disabled={!!busy || (several && answers.length < 2)}>{busy || "Publish question"}</button></form>;
 }
 
-const PAGES: [string, string][] = [["/?s=All", "All open questions"], ["/docs/start", "How it works"], ["/news", "News"], ["/elections", "2027 elections"], ["/candidates", "Candidates"], ["/states", "States"], ["/leaders", "Leaderboard"], ["/portfolio", "Portfolio"], ...CATEGORIES.map((c): [string, string] => [`/?s=${c}`, `Subject: ${c}`])];
+const PAGES: [string, string][] = [["/?s=All", "All open questions"], ["/docs/start", "How it works"], ["/news", "News"], ["/elections", "2027 elections"], ["/candidates", "Candidates"], ["/states", "States"], ["/governors", "Governors"], ["/senate", "Senate"], ["/leaders", "Leaderboard"], ["/portfolio", "Portfolio"], ...CATEGORIES.map((c): [string, string] => [`/?s=${c}`, `Subject: ${c}`])];
 const NEW: Banner = {top: "", title: "", text: "", button: "Trade now", to: "/elections", image: ""};
 /** The words at the top of the home page. */
 function FrontDesk({d}: P) {
@@ -206,7 +214,7 @@ function FrontDesk({d}: P) {
 }
 
 function Questions({d, load}: P) {
-  const {config, toast, wallet, ask, reload} = useApp(), [busy, run] = useBusy(), [seed, setSeed] = useState("50"), [form, setForm] = useState(0), [pic, setPic] = useState<{id: number; v: string} | null>(null), [when, setWhen] = useState<{id: number; closes: string; due: string; group: boolean} | null>(null);
+  const {config, toast, wallet, ask, reload} = useApp(), [find, setFind] = useState(""), [show, setShow] = useState(30), [busy, run] = useBusy(), [seed, setSeed] = useState("50"), [form, setForm] = useState(0), [pic, setPic] = useState<{id: number; v: string} | null>(null), [when, setWhen] = useState<{id: number; closes: string; due: string; group: boolean} | null>(null);
   const done = async (t: string) => { toast(t); await Promise.all([load(), reload()]); };
   const edit = (e: EventView, b: object, t: string) => run("Saving…", async () => { await api("staff/edit", {id: e.id, ...b}); await done(t); });
   const onBase = (e: EventView) => e.markets.some((m) => m.chain);
@@ -228,7 +236,9 @@ function Questions({d, load}: P) {
     });
   };
   if (!d.events.length) return <p className="empty">No questions yet. Make the first one in Create.</p>;
-  return <ul className="desk">{d.events.map((e) => { const linked = e.markets.some((m) => m.chain), n = e.markets.length, money = Number(seed);
+  const found = d.events.filter((e) => `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(find.trim().toLowerCase()));
+  return <><AnswerPhotos title="Photos of the governors, on the States page" labels={STATES.map(sitting)} names={(l) => SITTING[STATES.find((s) => sitting(s) === l)!]} after={load} />
+    <div className="find"><input type="search" placeholder={`Search ${d.events.length} questions or candidates`} aria-label="Search questions" value={find} onChange={(e) => { setFind(e.target.value); setShow(30); }} /></div><ul className="desk">{found.slice(0, show).map((e) => { const linked = e.markets.some((m) => m.chain), n = e.markets.length, money = Number(seed);
     return <li key={e.id}><Link to={`/q/${e.id}`} className="with">{e.image && <Ico e={e} />}<b>{!e.image && `${e.icon} `}{e.title}</b></Link><p className="mute">{e.done ? "Finished" : isOpen(e) ? `Closes ${date(e.closesAt, true)}` : "Closed"}{!e.done && e.due > 0 && ` · result expected by ${date(e.due)}`} · {pts(e.markets.reduce((a, m) => a + m.volume, 0))} pts{linked && ` · ${usd(e.markets.reduce((a, m) => a + (m.chain?.volume ?? 0), 0))} USDC`}{e.paused && !e.done && " · paused"}{e.hidden && " · hidden"}</p>
       <div className="chips">{d.staff.owner && <button disabled={!!busy} onClick={() => edit(e, {featured: !e.featured}, e.featured ? "Taken off the top." : "Now at the top of the home page.")}>{e.featured ? "★ On top" : "☆ Put on top"}</button>}
         <button disabled={!!busy} onClick={() => edit(e, {hidden: !e.hidden}, e.hidden ? "Visible again." : "Hidden.")}>{e.hidden ? "Show" : "Hide"}</button>
@@ -238,7 +248,7 @@ function Questions({d, load}: P) {
         {!e.done && !halfOpen(config.contract, e.id) && <button disabled={!!busy} onClick={() => setWhen(when?.id === e.id ? null : {id: e.id, closes: at(e.closesAt * 1000), due: e.due ? at(e.due * 1000) : "", group: friends(e) > 0})}>Change dates</button>}
         <button disabled={!!busy} onClick={() => setPic(pic?.id === e.id ? null : {id: e.id, v: e.image.startsWith("/") ? "" : e.image})}>{e.image ? "Change photo" : "Add photo"}</button>
         {linked && e.done && <button disabled={!!busy} onClick={() => { if (!wallet) return ask("wallet"); const to = prompt("Wallet to send it to (0x…)", wallet)?.trim(); if (!to) return; if (!/^0x[0-9a-f]{40}$/i.test(to)) return toast("That is not a wallet address.", true); void run("Check your wallet…", async () => { for (const m of e.markets) await write(config.chainId, config.contract, "returnSeed", [BigInt(m.chain!.id), to]); await done("The starting money was sent."); }); }}>Return starting money</button>}</div>
-      {e.multi && <AnswerPhotos labels={e.markets.map((m) => m.label)} />}
+      {e.multi && <AnswerPhotos labels={e.markets.map((m) => m.label)} after={load} />}{e.multi && !e.done && !linked && <Names e={e} busy={!!busy} save={(names) => void edit(e, {names}, "The names are changed.")} />}
       {when?.id === e.id && <div className="note dates"><Dates closes={when.closes} due={when.due} vote={!!e.state || /presidential/i.test(e.title)} fixed={!movable(e)} set={(v) => setWhen({...when, ...v})} />
         {linked && <p>{movable(e) ? "In USDC the closing time can only move later. Your wallet sends it to the contract." : !d.staff.owner ? "This one is open in USDC, so only the owner can move the closing time." : later ? "A result was already given, so the closing time can't change." : "The contract deployed now can't move closing times. Deploy the new one in Dev before you open more questions."}</p>}
         {friends(e) > 0 && <label className="tick"><input type="checkbox" checked={when.group} onChange={(x) => setWhen({...when, group: x.target.checked})} />Also move the other {friends(e) > 1 ? `${friends(e)} questions that close` : "question that closes"} at the same time</label>}
@@ -247,7 +257,7 @@ function Questions({d, load}: P) {
       {pic?.id === e.id && <div className="note"><Photo value={pic.v} set={(v) => setPic({id: e.id, v})} /><div className="chips"><button className="go-in" disabled={!!busy || !pic.v} onClick={() => run("Saving…", async () => { await api("staff/edit", {id: e.id, photo: pic.v}); setPic(null); await done("The photo is on."); })}>{busy || "Save photo"}</button>{e.image && <button disabled={!!busy} onClick={() => run("Saving…", async () => { await api("staff/edit", {id: e.id, photo: ""}); setPic(null); await done("The photo is gone."); })}>Take the photo off</button>}</div></div>}
       {form === e.id && <div className="note"><label>Starting money for each answer (USDC)<input inputMode="decimal" value={seed} onChange={(x) => setSeed(x.target.value)} /></label>
         <p>You pay {usd(money * n * 1e6 || 0)} in total{n > 1 && ` (${n} answers)`}. It lets people trade from the first minute. <b>It is at risk:</b> it pays the people who are right, and you can lose most of it. What is left comes back at the end. It opens at the chance people have given it with points so far. You may get some shares of your own, shown in your Portfolio. Fee rate: {Number(d.settings[`fee.${e.category}`]) / 100}%.</p>
-        <button className="btn main" disabled={!!busy || !(money >= 1)} onClick={() => wallet ? run("Check your wallet…", async (step) => { await openOnBase(config.chainId, config.contract, e, Number(d.settings[`fee.${e.category}`]), BigInt(Math.round(money * 1e6)), step, (ids) => api("staff/link", {event: e.id, ids})); setForm(0); await done("Open in USDC."); }) : ask("wallet")}>{busy || (!wallet ? "Connect wallet" : halfOpen(config.contract, e.id) ? "Finish opening (already paid)" : `Open on ${NETWORK}`)}</button></div>}</li>; })}</ul>;
+        <button className="btn main" disabled={!!busy || !(money >= 1)} onClick={() => wallet ? run("Check your wallet…", async (step) => { await openOnBase(config.chainId, config.contract, e, Number(d.settings[`fee.${e.category}`]), BigInt(Math.round(money * 1e6)), step, (ids) => api("staff/link", {event: e.id, ids})); setForm(0); await done("Open in USDC."); }) : ask("wallet")}>{busy || (!wallet ? "Connect wallet" : halfOpen(config.contract, e.id) ? "Finish opening (already paid)" : `Open on ${NETWORK}`)}</button></div>}</li>; })}</ul>{found.length > show && <button className="btn line wide" onClick={() => setShow(show + 30)}>Show more ({found.length - show})</button>}{!found.length && <p className="empty">No question matches that.</p>}</>;
 }
 
 function Results({d, load}: P) {

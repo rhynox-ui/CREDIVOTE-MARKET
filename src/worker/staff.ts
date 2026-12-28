@@ -91,8 +91,8 @@ export async function createStates(db: D1Database, who: Staff) {
   if (VOTING < t + 600) throw new Bad("Voting day has come, so these can't be opened any more.");
   const all = JSON.stringify(STATES.map((state) => ({state, ...stateQuestion(state)})));
   const [made] = await db.batch([
-    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,state,due)
-      SELECT json_extract(value,'$.title'),'Politics','🗳️',json_extract(value,'$.rules'),json_extract(value,'$.source'),?,1,json_extract(value,'$.keywords'),?,?,json_extract(value,'$.state'),? FROM json_each(?)
+    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,state,due,image)
+      SELECT json_extract(value,'$.title'),'Politics','🗳️',json_extract(value,'$.rules'),json_extract(value,'$.source'),?,1,json_extract(value,'$.keywords'),?,?,json_extract(value,'$.state'),?,'/pics/queue.webp' FROM json_each(?)
       WHERE json_extract(value,'$.state') NOT IN (SELECT state FROM events)`).bind(VOTING, who.address, t, DECLARED, all),
     db.prepare("INSERT INTO markets(event_id,label,y,n) SELECT e.id, a.value, ?, ? FROM events e, json_each(?) a WHERE e.state<>'' AND NOT EXISTS (SELECT 1 FROM markets WHERE event_id=e.id) ORDER BY e.id, a.key").bind(y, n, JSON.stringify(answers)),
     db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT m.id,0,?,m.n*1.0/(m.y+m.n) FROM markets m JOIN events e ON e.id=m.event_id WHERE e.state<>'' AND NOT EXISTS (SELECT 1 FROM prices WHERE market_id=m.id)").bind(t),
@@ -112,7 +112,7 @@ export async function saveFace(db: D1Database, who: Staff, b: Record<string, unk
   ]);
 }
 export async function faces(db: D1Database): Promise<Faces> {
-  const {results} = await db.prepare("SELECT * FROM faces LIMIT 500").all<{label: string; image: string; credit: string; link: string}>();
+  const {results} = await db.prepare("SELECT * FROM faces LIMIT 2000").all<{label: string; image: string; credit: string; link: string}>();
   return Object.fromEntries(results.map(({label, ...f}) => [label, f]));
 }
 
@@ -128,11 +128,12 @@ function dueAfter(closes: number, due: number) {
 /** Opens every ready election question that isn't there yet, all or nothing, and gives candidates without a photo the ready one. Safe to run twice. */
 export async function openElection(db: D1Database, who: Staff) {
   const t = now(), ready = ELECTION.filter((q) => q.closesAt > t + 600);
-  const all = JSON.stringify(await Promise.all(ready.map(async (q) => ({...q, answers: q.answers.length ? q.answers : [""], multi: +(q.answers.length > 0), top: +(q === ELECTION[0]), ...(await pool(db, q.answers.length))}))));
+  const sizes = [...new Set(ready.map((q) => q.answers.length))], start = new Map(await Promise.all(sizes.map(async (n) => [n, await pool(db, n)] as const)));
+  const all = JSON.stringify(ready.map((q) => ({...q, image: q.image ?? "", answers: q.answers.length ? q.answers : [""], multi: +(q.answers.length > 0), top: +(q === ELECTION[0]), ...start.get(q.answers.length)!})));
   const v = (k: string) => `json_extract(q.value,'$.${k}')`, fresh = "e.created_at=?2 AND NOT EXISTS (SELECT 1 FROM markets WHERE event_id=e.id)";
   const [made] = await db.batch([
-    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,due,multi,keywords,featured,created_by,created_at)
-      SELECT ${["title", "category", "icon", "rules", "source", "closesAt", "due", "multi", "keywords", "top"].map(v).join()},?3,?2 FROM json_each(?1) q
+    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,due,multi,keywords,image,featured,created_by,created_at)
+      SELECT ${["title", "category", "icon", "rules", "source", "closesAt", "due", "multi", "keywords", "image", "top"].map(v).join()},?3,?2 FROM json_each(?1) q
       WHERE NOT EXISTS (SELECT 1 FROM events WHERE title=${v("title")} COLLATE NOCASE AND done=0 AND hidden=0) ORDER BY q.key DESC`).bind(all, t, who.address),
     db.prepare(`INSERT INTO markets(event_id,label,y,n) SELECT e.id, a.value, ${v("y")}, ${v("n")} FROM json_each(?1) q JOIN events e ON e.title=${v("title")}, json_each(${v("answers")}) a WHERE ${fresh} ORDER BY e.id, a.key`).bind(all, t),
     db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT m.id,0,?1,m.n*1.0/(m.y+m.n) FROM markets m JOIN events e ON e.id=m.event_id WHERE e.created_at=?1 AND NOT EXISTS (SELECT 1 FROM prices WHERE market_id=m.id)").bind(t),
@@ -186,6 +187,19 @@ export async function editEvent(db: D1Database, who: Staff, id: number, b: Recor
     const pic = photo(db, b.photo);
     q.push(db.prepare("DELETE FROM photos WHERE '/api/photo/'||id=(SELECT image FROM events WHERE id=?)").bind(id), ...pic.save, db.prepare("UPDATE events SET image=? WHERE id=?").bind(pic.image, id));
     b = {...b, photo: pic.image ? "new" : "removed"};
+  }
+  if (b.names && typeof b.names === "object") {
+    // A party or a court can replace a candidate. The party stays the same, and so does what people traded on.
+    if (e.chain) throw new Bad("This one is open in USDC, where the answers can't change.");
+    if (e.done) throw new Bad("This question already has a result.");
+    const {results: ms} = await db.prepare("SELECT id, label FROM markets WHERE event_id=?").bind(id).all<{id: number; label: string}>(), party = (l: string) => / \((\w+)\)$/.exec(l)?.[1];
+    for (const [k, v] of Object.entries(b.names as Record<string, unknown>)) {
+      const m = ms.find((x) => x.id === Number(k)), label = str(v, 3, 60, "Name");
+      if (!m || !party(m.label) || party(label) !== party(m.label)) throw new Bad("Only the candidate's name can change. The party stays the same.");
+      m.label = label;
+      q.push(db.prepare("UPDATE markets SET label=? WHERE id=?").bind(label, m.id));
+    }
+    if (new Set(ms.map((x) => x.label.toLowerCase())).size !== ms.length) throw new Bad("Two answers would have the same name.");
   }
   if (typeof b.keywords === "string") q.push(db.prepare("UPDATE events SET keywords=? WHERE id=?").bind(b.keywords.slice(0, 400), id));
   if (b.closesAt !== undefined || b.due !== undefined) {

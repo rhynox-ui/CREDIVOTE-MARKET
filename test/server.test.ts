@@ -13,7 +13,8 @@ import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from 
 import {settle, dayStart, saveDay} from "../src/worker/points.ts";
 import {editEvent, faces} from "../src/worker/staff.ts";
 import {ELECTION, PHOTOS} from "../src/shared/questions.ts";
-import {CANDIDATES, DECLARED, governorOf, GUBER, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
+import {PICS} from "../src/shared/pics.ts";
+import {CANDIDATES, DECLARED, governorOf, GUBER, seatOf, seatState, SITTING, sitting, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
 
 const RULES = "Yes if INEC officially declares it. Later court cases don't change the result.";
@@ -679,8 +680,12 @@ test("the ready election questions are all accepted by the same checks as a hand
   await x.call("staff/states", {}, boss);
   for (const q of ELECTION) assert.ok((await x.call("staff/create", {...q, sure: true}, boss)).id, q.title);
   assert.equal(ELECTION.filter((q) => governorOf(q.title)).length, 28);
+  const seats = ELECTION.filter((q) => seatOf(q.title));
+  assert.deepEqual([seats.length, new Set(seats.map((q) => seatState(seatOf(q.title)))).size], [109, 37]);
+  for (const q of ELECTION) assert.ok(q.image && existsSync(`public${q.image}`) && (PICS[q.image] || PHOTOS.some((p) => p.image === q.image)), q.title);
   const h = await x.call("home"), top = h.events.find((e: EventView) => /Who will win the 2027 presidential/.test(e.title)) as EventView;
-  assert.equal(h.events.length, 37 + ELECTION.length);
+  assert.equal(h.events.length, 37 + ELECTION.length - 109);
+  assert.equal((await x.call("senate")).events.length, 109);
   assert.equal(top.markets.length, 19);
   assert.ok(Math.abs(top.markets.reduce((a, m) => a + m.p, 0) - 1) < 0.01);
   assert.ok(h.events.every((e: EventView) => e.due > e.closesAt));
@@ -689,6 +694,7 @@ test("the ready election questions are all accepted by the same checks as a hand
   await x.call("staff/edit", {id: top.id, closesAt: VOTING + shift, due: DECLARED + shift, group: true}, boss);
   const after = (await x.call("home")).events as EventView[];
   assert.equal(after.filter((e) => e.closesAt === VOTING + shift).length, h.events.length - 30);
+  assert.ok((await x.db.prepare("SELECT COUNT(*) n FROM events WHERE title LIKE '%Senate seat%' AND closes_at=?").bind(VOTING + shift).first<{n: number}>())!.n === 109);
   assert.equal(after.find((e) => e.id === senate.id)!.due, senate.due + shift);
   assert.equal(after.filter((e) => e.closesAt === GUBER).length, 30);
 });
@@ -715,8 +721,11 @@ test("the election questions open together, once, and also when the owner asked 
   await x.db.prepare("INSERT INTO settings VALUES('open','election')").run();
   const cron = () => (site as unknown as {scheduled: (c: object, e: Env) => Promise<void>}).scheduled({scheduledTime: Date.now()}, x.env);
   await cron();
-  const h = (await x.call("home")).events as EventView[];
-  assert.equal(h.length, ELECTION.length);
+  const front = await x.call("home"), senate = await x.call("senate"), h = [...front.events, ...senate.events] as EventView[];
+  assert.deepEqual([h.length, senate.events.length, front.stats.seats], [ELECTION.length, 109, 109]);
+  // Each page gets only the photos it shows.
+  assert.ok(front.faces["governor of lagos"] && front.faces["bola tinubu (apc)"] && !front.faces["godswill akpabio (apc)"]);
+  assert.ok(senate.faces["godswill akpabio (apc)"] && !senate.faces["governor of lagos"]);
   for (const q of ELECTION.filter((q) => !/run-off/.test(q.title))) {
     const e = h.find((y) => y.title === q.title)!;
     assert.deepEqual(e.markets.map((m) => m.label), q.answers.length ? q.answers : [""], q.title);
@@ -728,5 +737,28 @@ test("the election questions open together, once, and also when the owner asked 
   for (const p of PHOTOS) assert.ok((await faces(x.db))[p.label] && existsSync(`public${p.image}`), p.label);
   await cron();
   assert.equal((await x.call("staff/election", {}, boss)).made, 0);
-  assert.equal((await x.call("home")).events.length, ELECTION.length);
+  assert.equal((await x.call("home")).events.length, ELECTION.length - 109);
+});
+
+test("every photo belongs to a governor or to an answer of a ready question", () => {
+  const all = new Set(ELECTION.flatMap((q) => q.answers.map((a) => a.toLowerCase())));
+  for (const p of PHOTOS) assert.ok(all.has(p.label) || STATES.some((s) => sitting(s) === p.label && SITTING[s]), p.label);
+  assert.equal(new Set(PHOTOS.map((p) => p.label)).size, PHOTOS.length);
+  for (const p of PHOTOS) assert.ok(p.credit && /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(p.link), p.label);
+});
+
+test("a replaced candidate: staff change the name, never the party", async () => {
+  const x = await app(), boss = await x.boss;
+  const {id} = await x.call("staff/create", {title: "Who will win the 2027 Kwara governorship election?", rules: RULES, source: "INEC", category: "Politics", closesAt: now() + 9999, answers: ["Ada Obi (APC)", "Ade Bello (PDP)", "Another candidate"]}, boss);
+  const ms = async () => ((await x.call(`event/${id}`)).event as EventView).markets, [a, b, c] = await ms();
+  const edit = async (names: object, who: Record<string, string> | undefined = boss) => (await x.call("staff/edit", {id, names}, who)).status ?? 200;
+  assert.equal(await edit({[a!.id]: "Eze Musa (APC)"}, {}), 401);
+  assert.equal(await edit({[a!.id]: "Eze Musa (PDP)"}), 400);
+  assert.equal(await edit({[a!.id]: "Eze Musa"}), 400);
+  assert.equal(await edit({[c!.id]: "Eze Musa (LP)"}), 400);
+  assert.equal(await edit({[b!.id + 100]: "Eze Musa (PDP)"}), 400);
+  assert.equal(await edit({[a!.id]: "Eze Musa (APC)"}), 200);
+  assert.deepEqual((await ms()).map((m) => m.label), ["Eze Musa (APC)", "Ade Bello (PDP)", "Another candidate"]);
+  await x.db.prepare("UPDATE markets SET chain_no=1 WHERE id=?").bind(a!.id).run();
+  assert.equal(await edit({[a!.id]: "Ada Obi (APC)"}), 400);
 });

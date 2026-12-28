@@ -1,7 +1,8 @@
-import {useEffect, useRef, useState} from "react";
+import {useEffect, useLayoutEffect, useRef, useState} from "react";
 import {CATEGORIES, type Act, type EventView, type Leader, type Profile} from "../shared/types.ts";
 import {ago, api, date, pct, pts, store, usd, type EventPage, type Me} from "./api.ts";
 import {Ico, Credits, Face, hasFaces, Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
+import {PICS} from "../shared/pics.ts";
 import {ElectionHome, StatsBar, VoteNav} from "./election.tsx";
 import {Deck} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
@@ -97,9 +98,11 @@ function Talk({d, m}: {d: EventPage; m: EventView["markets"][number]}) {
 /** On a phone the ticket sits above the answers. */
 const toTicket = () => { if (innerWidth <= 860) document.querySelector(".ticket")?.scrollIntoView({block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };
 export function Question({id}: {id: number}) {
-  const {faces, mode, config, reload, toast, wallet, ask, me, setMe, events} = useApp(), q = new URLSearchParams(location.search), [range, setRange] = useState("all");
+  const {faces, addFaces, mode, config, reload, toast, wallet, ask, me, setMe, events} = useApp(), q = new URLSearchParams(location.search), [range, setRange] = useState("all");
   const [pick, setPick] = useState(Number(q.get("m")) || 0), [side, setSide] = useState(q.get("side") !== "no"), [busy, run] = useBusy();
   const {d, err, load} = useLoad(() => api<EventPage>(`event/${id}?range=${range}&real=${mode === "usdc" ? 1 : 0}`), [id, range, mode], 15_000);
+  useLayoutEffect(() => { if (d?.faces) addFaces(d.faces); }, [d?.faces]);
+  useEffect(() => { if (d) document.title = `${d.event.title} | Credivote Market`; }, [d?.event.title]);
   // Points paid out while the page was open.
   useEffect(() => { if (d?.event.done && me) void api<Me>("me").then(setMe, () => {}); }, [d?.event.done]);
   if (!d) return <p className="empty">{err || "Loading…"}</p>;
@@ -117,7 +120,7 @@ export function Question({id}: {id: number}) {
       <nav className="cats small" aria-label="Time">{[["1d", "1 day"], ["1w", "1 week"], ["1m", "1 month"], ["all", "All"]].map(([k, t]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k!)}>{t}</button>)}</nav>
       {e.multi && <ul className="answers">{v.top.map(({m: x, p, change, volume}) => <li key={x.id} className={x.id === m.id ? "on" : ""}><button className="name" onClick={() => setPick(x.id)}>{pics && <Face label={x.label} />}<span><b>{x.label}</b><small>{money(mode, volume)}</small></span></button><span className="n">{e.done ? RESULT[x.result] : pct(p)}<Change v={e.done ? 0 : change} /></span>
         {open && <><button className={`mini yes ${x.id === m.id && side ? "on" : ""}`} onClick={() => { setPick(x.id); setSide(true); toTicket(); }}>Yes</button><button className={`mini no ${x.id === m.id && !side ? "on" : ""}`} onClick={() => { setPick(x.id); setSide(false); toTicket(); }}>No</button></>}</li>)}</ul>}
-      {pics && <Credits labels={e.markets.map((x) => x.label)} />}
+      {pics && <Credits labels={e.markets.map((x) => x.label)} />}{PICS[e.image] && <p className="mute credits">Picture by <a href={PICS[e.image]![1]} target="_blank" rel="noopener noreferrer">{PICS[e.image]![0]}</a></p>}
       {e.done && !e.multi && <p className="done">Result: {RESULT[e.markets[0]!.result]}</p>}
       {objectable.length > 0 && <div className="note"><b>The result given: {objectable.map((x) => `${x.label} ${RESULT[x.chain!.proposed]}`).join(", ").trim()}</b><p>It becomes final {date(objectable[0]!.chain!.readyAt, true)}. If you think it is wrong you can object with a deposit. You get the deposit back if the result changes.</p>
         {objectable.map((x) => <button key={x.id} className="btn line" disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { await object(config.chainId, config.contract, x.chain!.id); toast("Your objection is in. The question will be decided again."); refresh(); }) : ask("wallet")}>{busy || `Object${x.label ? ` to ${x.label}` : ""}`}</button>)}</div>}

@@ -21,7 +21,7 @@ export interface Front { banners: Banner[]; count: {title: string; at: number} |
 export const FRONT: Front = {banners: [{top: "What's happening in Nigeria", title: "Predict. Stake. Win.", text: "Football, the naira, music, the weather, elections. Pick a side and win if you're right.", button: "Explore questions", to: "/?s=All", image: ""}], count: null};
 /** The first card while the site is about the elections only. */
 export const ELECTION_FRONT: Front = {banners: [{top: "Nigeria decides 2027", title: "Who will be president?", text: "Back your candidate with your prediction. If you're right, you win.", button: "Pick your candidate", to: "/candidates", image: ""}], count: null};
-export interface Stats { traders: number; today: number }
+export interface Stats { traders: number; today: number; /** Open Senate questions. They are kept off the home page. */ seats?: number }
 export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number; /** "all" shows every subject. Anything else: the elections only. */ focus: string }
 export interface Me { id: number; name: string; wallet: string | null; staff: boolean; balance: number; dailyAt: number; positions: Position[] }
 export interface Position { market: number; yes: number; no: number; spent: number; got: number }
@@ -59,13 +59,14 @@ export const stateQuestion = (state: string) => ({
 // States that vote for a governor on 6 February 2027.
 export const GOVERNORS = STATES.filter((s) => !["Anambra", "Bayelsa", "Edo", "Ekiti", "FCT Abuja", "Imo", "Kogi", "Ondo", "Osun"].includes(s));
 export const GUBER = Date.UTC(2027, 1, 6, 7) / 1000;
-export const governorQuestion = (state: string) => ({
-  title: `Which party will win the 2027 ${state} governorship election?`, icon: "🏛️", answers: ["APC", "ADC", "PDP", "NDC", "Another party"],
-  rules: `The winner is the party of the candidate INEC officially declares and returns as Governor of ${state} State in the 2027 election. If there is a rerun or run-off, the final declaration counts. ${COURT}`,
-  source: "INEC's official declaration (inecnigeria.org)", keywords: `${state} governor, ${state} governorship, ${state} guber`,
-});
 /** The state a governor question is about, or empty. */
-export const governorOf = (title: string) => /^Which party will win the 2027 (.+) governorship election\?$/.exec(title)?.[1] ?? "";
+export const governorOf = (title: string) => /^(?:Who|Which party) will win the 2027 (.+) governorship election\?$/.exec(title)?.[1] ?? "";
+/** The Senate seat a question is about, such as "Abia North", or empty. */
+export const seatOf = (title: string) => /^Who will win the (.+) Senate seat in 2027\?$/.exec(title)?.[1] ?? "";
+export const seatState = (seat: string) => STATES.find((s) => (seat === "FCT" ? s === "FCT Abuja" : seat.startsWith(`${s} `))) ?? "";
+/** Who governs each state now. Their photos are in `faces`, under "governor of" and the state. */
+export const SITTING: Record<string, string> = {Abia: "Alex Otti", Adamawa: "Ahmadu Fintiri", "Akwa Ibom": "Umo Eno", Anambra: "Charles Soludo", Bauchi: "Bala Mohammed", Bayelsa: "Douye Diri", Benue: "Hyacinth Alia", Borno: "Babagana Zulum", "Cross River": "Bassey Otu", Delta: "Sheriff Oborevwori", Ebonyi: "Francis Nwifuru", Edo: "Monday Okpebholo", Ekiti: "Biodun Oyebanji", Enugu: "Peter Mbah", "FCT Abuja": "Nyesom Wike", Gombe: "Inuwa Yahaya", Imo: "Hope Uzodimma", Jigawa: "Umar Namadi", Kaduna: "Uba Sani", Kano: "Abba Kabir Yusuf", Katsina: "Dikko Radda", Kebbi: "Nasir Idris", Kogi: "Usman Ododo", Kwara: "AbdulRahman AbdulRazaq", Lagos: "Babajide Sanwo-Olu", Nasarawa: "Abdullahi Sule", Niger: "Umar Bago", Ogun: "Dapo Abiodun", Ondo: "Lucky Aiyedatiwa", Osun: "Ademola Adeleke", Oyo: "Seyi Makinde", Plateau: "Caleb Mutfwang", Rivers: "Siminalayi Fubara", Sokoto: "Ahmed Aliyu", Taraba: "Agbu Kefas", Yobe: "Mai Mala Buni", Zamfara: "Dauda Lawal"};
+export const sitting = (state: string) => `governor of ${state}`.toLowerCase();
 
 /** How far the public source code of one contract is. `scan`: passed on to Basescan. */
 export interface Source { ok: boolean; job: string; scan: string; err: string }
