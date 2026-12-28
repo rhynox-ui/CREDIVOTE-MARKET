@@ -115,6 +115,7 @@ test("bad amounts are refused and change nothing", async () => {
 
 test("results need two approvers, only after closing, and a vote can be changed", async () => {
   const x = await app(), {id} = await x.open();
+  await x.call("staff/settings", {approvals: "2"}, x.boss);
   assert.match((await x.call("staff/vote", {event: id, answer: "yes"}, x.boss)).error, /Close/);
   await x.closeNow(id);
   assert.equal((await x.call("staff/vote", {event: id, answer: "yes"}, x.boss)).decided, false);
@@ -380,6 +381,7 @@ test("news pictures: from the feed, else from the story's page, never unsafe", a
 });
 test("a removed approver's vote no longer counts for points", async () => {
   const x = await app(), {id} = await x.open(), acc = privateKeyToAccount(generatePrivateKey());
+  await x.call("staff/settings", {approvals: "2"}, x.boss);
   await x.call("staff/person", {address: acc.address, name: "Two", creator: false, approver: true}, x.boss);
   const {staff} = await walletIn(x, acc);
   await x.db.prepare("UPDATE events SET closes_at=? WHERE id=?").bind(now() - 1, id).run();
@@ -560,4 +562,11 @@ test("every page asks for the newest file, never the copy kept for its own addre
   // A script that isn't there is an error nobody keeps, never the page under the script's name.
   const gone = await worker.fetch(new Request("https://x.test/assets/index-old.js") as never, env);
   assert.deepEqual([gone.status, gone.headers.get("cache-control")], [404, "no-store"]);
+});
+
+test("by default the owner alone decides a result, and nobody else can", async () => {
+  const x = await app(), {id} = await x.open(), ada = await x.join("Ada");
+  await x.closeNow(id);
+  assert.equal((await x.call("staff/vote", {event: id, answer: "yes"}, ada)).status, 401);
+  assert.equal((await x.call("staff/vote", {event: id, answer: "yes"}, x.boss)).decided, true);
 });

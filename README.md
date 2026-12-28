@@ -24,8 +24,8 @@ There is no private key anywhere in this project. Every payment is confirmed by 
 
 ## How a result is decided
 
-Free points: the approvers set in Dev must agree (2 by default).
-USDC: 2 approvers agree on the contract, then anyone can object for 24 hours with a deposit. After an objection the approvers decide once more. With no result 30 days after closing, anyone can void the question and every share pays 0.50.
+Free points: the owner decides. More approvers can be set in Dev.
+USDC: the owner decides on the contract (or several approvers, `approvals()`), then anyone can object for 24 hours with a deposit. After an objection it is decided once more. With no result 30 days after closing, anyone can void the question and every share pays 0.50.
 
 ## How the USDC side is built
 
@@ -43,9 +43,9 @@ Owner deploys both from Staff, Dev (two confirmations).
 
 ## What the owner can and can't do on the contract
 
-Can: list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, choose the fee wallet, and send back tokens that reached the market contract by mistake.
-Can't: take users' money, change a question's rules or closing time later, or decide a result alone.
-The owner does choose the approvers, so users trust the owner to choose honest, independent people.
+Can: decide results, list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, choose the fee wallet, and send back tokens that reached the market contract by mistake.
+Can't: take users' money, change a question's rules or closing time later.
+The owner decides results alone unless more approvers are required, so users trust the owner to be honest.
 
 **The vault has been audited by others. `CredivoteMarket` has tests but no outside audit. Get one, and legal advice, before real money.**
 

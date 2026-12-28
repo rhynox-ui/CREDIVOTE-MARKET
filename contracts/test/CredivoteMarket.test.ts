@@ -307,10 +307,30 @@ describe("CredivoteMarket", () => {
     await other.mint(x.m, 5); await expect(x.m.rescue(other, x.owner, 5)).to.changeTokenBalance(other, x.owner, 5);
   });
 
-  it("needs two different approvers to be deployed", async () => {
+  it("one approver, the owner: decides alone, still with 24 hours to object, and can ask for two later", async () => {
     const x = await loadFixture(setup);
-    await expect(x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
     await expect(x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [x.a1, x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    expect(await x.m.approvals()).to.equal(2);
+    const m = await x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [x.owner], U(1_000_000), U(50));
+    expect(await m.approvals()).to.equal(1);
+    for (const p of [x.owner, x.ann, x.ben]) await x.usdc.connect(p).approve(m, ethers.MaxUint256);
+    const close = (await time.latest()) + DAY;
+    await m.create([0, 1].map(() => ({ref: REF, closeTime: close, feeRate: 400, seed: U(100), start: 5000})));
+    await m.connect(x.ann).buy(0, true, U(20), 0, FAR);
+    await expect(m.vote([0], [1])).to.be.revertedWithCustomError(x.m, "NotClosed");
+    await time.increaseTo(close);
+    await expect(m.connect(x.ann).vote([0], [1])).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    await m.vote([0], [1]);
+    await expect(m.settle([0])).to.be.reverted;            // not before the 24 hours are over
+    await m.connect(x.ben).object(0); await m.vote([0], [1]); // looked at again, same answer: final
+    await m.settle([0]); expect((await m.getMarkets([0])).results[0]).to.equal(1);
+    await expect(m.setApprovals(2)).to.be.revertedWithCustomError(x.m, "BadInput"); // only one approver so far
+    await expect(m.setApprovals(0)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(m.connect(x.ann).setApprovals(1)).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    await m.setApprover(x.a1, true); await m.setApprovals(2); await time.increase(2 * DAY + 1);
+    await m.vote([1], [2]); expect((await m.getMarkets([1])).list[0].proposed).to.equal(0);
+    await m.connect(x.a1).vote([1], [2]); expect((await m.getMarkets([1])).list[0].proposed).to.equal(2);
   });
 
   it("the vault is Gnosis Conditional Tokens, byte for byte", async () => {

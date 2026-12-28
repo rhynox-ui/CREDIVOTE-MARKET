@@ -91,21 +91,21 @@ const Questions = () => <><p className="lead-p">One rule for every question: the
 
 const Results = () => <><p className="lead-p">What happens between the last trade and the payout, and what you can do if you think we got it wrong.</p>
   <H>Free points</H>
-  <ol><li>Trading closes.</li><li>Our approvers look at the source named in the rules. Several of them must give the same answer. One person can't decide alone.</li><li>As soon as they agree, winning shares are paid into your points. You don't have to do anything.</li></ol>
+  <ol><li>Trading closes.</li><li>The owner of the market looks at the source named in the rules and gives the result.</li><li>Straight after that, winning shares are paid into your points. You don't have to do anything.</li></ol>
   <H>USDC</H>
-  <ol><li>Trading closes at the time written in the contract.</li><li><b>Two approvers vote the same result.</b> Each vote is a public transaction from the approver's own wallet.</li><li><b>24 hours to object.</b> Nothing is paid yet, and anyone can challenge the result.</li><li><b>Collect.</b> Winners tap Collect in Portfolio and the USDC arrives in the same transaction. There is no deadline for collecting.</li></ol>
+  <ol><li>Trading closes at the time written in the contract.</li><li><b>The owner of the market gives the result.</b> It is a public transaction from the owner's wallet.</li><li><b>24 hours to object.</b> Nothing is paid yet, and anyone can challenge the result.</li><li><b>Collect.</b> Winners tap Collect in Portfolio and the USDC arrives in the same transaction. There is no deadline for collecting.</li></ol>
   <p>If a question is open with both USDC and points, the points side copies the result from Base.</p>
   <H>How to object</H>
-  <p>On the question's page, tap <b>Object</b> during the 24 hours and pay the deposit shown there. The approvers must then vote again, and the second result is final.</p>
+  <p>On the question's page, tap <b>Object</b> during the 24 hours and pay the deposit shown there. The question must then be decided again, and the second result is final.</p>
   <Table head={["Second result", "Your deposit"]} rows={[["Different from the first", "Comes back to you. Take it in Portfolio."], ["The same as the first", "Kept, added to the fees"]]} />
   <p>The deposit is there so that nobody delays every payout for fun. A question can be objected to once.</p>
   <H>When a question is void</H>
   <p>Some things can't be answered fairly: a match is abandoned, an election is cancelled, the source never publishes. Then the question is void and every share, Yes and No, pays 0.50. If you bought Yes at 80 you lose part of your money. If you bought it at 30 you gain. Selling early is the only way to avoid that risk.</p>
   <H>If nobody decides</H>
   <p>If a USDC question still has no result 30 days after it closed, anyone can end it by calling <code>voidStuck</code> on the contract. Every share then pays 0.50. Your money can't be locked by us doing nothing.</p>
-  <H>Who the approvers are</H>
-  <p>The owner of the market chooses them, and their wallet addresses are public on the contract. A newly added approver must wait 48 hours before voting, so nobody can be slipped in to decide a result that is due today. If an approver is removed, votes they gave on undecided questions no longer count.</p>
-  <p>This is a trust you should weigh. Approvers who worked together could agree on a wrong result, and after an objection the same group decides again. The votes are public, so everyone would see who did it.</p></>;
+  <H>Who decides</H>
+  <p>One wallet, the owner's, using the source written in the question's rules. The contract calls it an approver, and <code>getApprovers()</code> shows the full list. The owner can add more approvers and require several to agree. A newly added one must wait 48 hours before voting.</p>
+  <p>This is a trust you should weigh. One person decides, and after an objection the same person decides again. The decision is public, so everyone can compare it with the source.</p></>;
 
 function Usdc() {
   const {config} = useApp();
@@ -158,7 +158,7 @@ const Safety = () => <><p className="lead-p">Two kinds of risk: losing a trade, 
   <H>Before you use real money</H>
   <ul><li>You can lose everything you put into a question. Most questions end with one side at zero.</li><li>Use only money you could lose without it hurting. Never rent, school fees or a loan.</li><li>A 90% chance still fails one time in ten.</li><li>If you are trading to win back a loss, stop for the day.</li></ul>
   <H>What could go wrong with the system</H>
-  <ul><li><b>Our contract could have a mistake.</b> The vault that holds the money is the audited Gnosis contract. Our own part, which runs prices and results, has automatic tests but no outside audit yet.</li><li><b>Approvers could be wrong.</b> You have 24 hours to object. See <Link to="/docs/results">Results</Link>.</li><li><b>USDC could lose its value or be frozen.</b> It is issued by Circle, which can block addresses.</li><li><b>The law could change.</b> Rules for prediction markets are not settled in many countries, Nigeria included.</li></ul>
+  <ul><li><b>Our contract could have a mistake.</b> The vault that holds the money is the audited Gnosis contract. Our own part, which runs prices and results, has automatic tests but no outside audit yet.</li><li><b>The result could be wrong.</b> One person, the owner, decides it. You have 24 hours to object. See <Link to="/docs/results">Results</Link>.</li><li><b>USDC could lose its value or be frozen.</b> It is issued by Circle, which can block addresses.</li><li><b>The law could change.</b> Rules for prediction markets are not settled in many countries, Nigeria included.</li></ul>
   <H>How to spot a thief</H>
   <ul><li>We never ask for your recovery phrase or private key. No real service does.</li><li>We never message you first, and we have no "support agent" who needs you to verify your wallet.</li><li>We never ask you to send crypto to receive a prize or unlock an account.</li><li>Our only website is <b>credivote.xyz</b> and our only X account is <Out to="https://x.com/Creditvote">@Creditvote</Out>.</li></ul>
   <H>Check what you sign</H>
@@ -191,9 +191,9 @@ function Contracts() {
   [1, 2]         // both sides; the losing one pays 0
 )`}</Code>
     <H>What the owner can do</H>
-    <Table head={["Can", "Can't"]} rows={[["List who may open questions", "Take USDC or shares from users or the vault"], ["Add approvers (48-hour wait) and remove them", "Decide a result alone"], ["Pause buying, on one question or all", "Pause selling or collecting"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Choose where fees are sent", "Upgrade or replace the contract's code"]]} />
+    <Table head={["Can", "Can't"]} rows={[["List who may open questions", "Take USDC or shares from users or the vault"], ["Decide results, and choose who else may (48-hour wait)", "Pay out before the 24 hours to object are over"], ["Pause buying, on one question or all", "Pause selling or collecting"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Choose where fees are sent", "Upgrade or replace the contract's code"]]} />
     <H>Fixed numbers</H>
-    <Table head={["Rule", "Value"]} rows={[["Approvers who must agree", "2"], ["Time to object", "24 hours"], ["Wait for a new approver", "48 hours"], ["Anyone can void after", "30 days without a result"], ["Highest fee rate", "10%"]]} />
+    <Table head={["Rule", "Value"]} rows={[["Approvers who must agree", <code>approvals()</code>], ["Time to object", "24 hours"], ["Wait for a new approver", "48 hours"], ["Anyone can void after", "30 days without a result"], ["Highest fee rate", "10%"]]} />
     <H>Audits</H>
     <p>The vault code was reviewed by <Out to="https://www.chainsecurity.com/security-audit/polymarket-conditional-tokens">ChainSecurity</Out> for Polymarket. We test CredivoteMarket ourselves, including random trading checked to the last unit. It has had no outside audit, and its source is not public, so you are trusting us on that part.</p></>;
 }
@@ -205,7 +205,7 @@ const FAQ: [string, ReactNode][] = [
   ["My points are gone", "You are probably in another browser or on another phone. An account without a wallet stays where it was made. Open the site in that browser and connect a wallet there, and it will follow you from then on."],
   ["\"The price just moved\"", "Someone traded before you and the price changed by more than 2%. Nothing was taken. Check the new figure and try again."],
   ["Why did I get fewer shares than amount ÷ price?", <>Your own order moved the price while it was being filled, and with USDC the fee is inside the amount. <Link to="/docs/trading">Trading</Link> has an example.</>],
-  ["The event has happened. Why am I not paid?", <>Points are paid when the approvers agree. USDC waits another 24 hours for objections, and then you collect it yourself in Portfolio. The question's page shows which step it is at.</>],
+  ["The event has happened. Why am I not paid?", <>Points are paid when the result is given. USDC waits another 24 hours for objections, and then you collect it yourself in Portfolio. The question's page shows which step it is at.</>],
   ["Can I turn points into money?", "No. Points can't be bought, sold, sent or cashed out. Anyone offering to do it is cheating you."],
   ["Can I pay with naira or a card?", "Not at the moment. USDC trading takes only USDC on Base."],
   ["Is there an app?", "No. Any app in a store with our name is not ours. You can add the website to your phone's home screen from the browser menu."],
