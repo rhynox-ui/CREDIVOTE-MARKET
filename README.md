@@ -43,10 +43,11 @@ Owner deploys both from Staff, Dev (two confirmations).
 
 ## Deployed on Base
 
-This is the first version, without the emergency withdrawal. It is being replaced and never held any money.
+- CredivoteMarket: [`0xe0a78a321c509d4eb9fb0c3d4a96891088df2f7b`](https://basescan.org/address/0xe0a78a321c509d4eb9fb0c3d4a96891088df2f7b)
+- CredivoteDollar: [`0x8F73B5fEb0492956a0a2B1B40ff2C659E7226D1f`](https://basescan.org/address/0x8F73B5fEb0492956a0a2B1B40ff2C659E7226D1f)
+- Vault (Gnosis Conditional Tokens): [`0xD8CF82C1456bA0C94c0D9478BFef640C055C2C78`](https://basescan.org/address/0xD8CF82C1456bA0C94c0D9478BFef640C055C2C78)
 
-- CredivoteMarket: [`0x51b453184d654c2e0f2fef9a89c7b8727862d3f1`](https://basescan.org/address/0x51b453184d654c2e0f2fef9a89c7b8727862d3f1)
-- Vault (Gnosis Conditional Tokens): [`0xFbDfa3C18dFae528CB0e4A91705310B864D41298`](https://basescan.org/address/0xFbDfa3C18dFae528CB0e4A91705310B864D41298)
+The first version, `0x51b453184d654c2e0f2fef9a89c7b8727862d3f1`, is not used any more. Don't send anything to it.
 
 ## What the owner can and can't do on the contract
 
