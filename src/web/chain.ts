@@ -60,6 +60,10 @@ async function submit(chainId: number, address: string, functionName: string, ar
 export const write = async (chainId: number, address: string, functionName: string, args: unknown[], abi = ABI) => done(chainId, await submit(chainId, address, functionName, args, abi));
 export const read = <T,>(chainId: number, address: string, functionName: string, args: unknown[] = []) => reader(chainId).readContract({address: address as Address, abi: ABI, functionName, args}) as Promise<T>;
 export const tokenOf = (chainId: number, token: string, who: string) => reader(chainId).readContract({address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});
+/** Our dollar, which stands for the USDC behind the shares. The first version of the contract had none. */
+export const dollarOf = (chainId: number, contract: string) => read<string>(chainId, contract, "dollar").catch((e: Error) => { if (/revert|returned no data/i.test(e.message)) return ""; throw e; });
+export const supplyOf = (chainId: number, token: string) => reader(chainId).readContract({address: token as Address, abi: erc20Abi, functionName: "totalSupply"});
+export const payUsdc = (chainId: number, to: string, amount: bigint) => write(chainId, USDC[chainId]!, "transfer", [to, amount], erc20Abi as unknown as typeof ABI);
 export const usdcOf = (chainId: number, who: string) => reader(chainId).readContract({address: USDC[chainId]!, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});
 
 /** Allows exactly this amount, not an unlimited one. */
@@ -129,14 +133,14 @@ const VAULT_TX = "cv.deploy.vault", MARKET_TX = "cv.deploy.market";
 export const halfDeployed = (last = false) => !!(store.get(MARKET_TX) || (!last && store.get(VAULT_TX)));
 export const forgetDeploy = () => [VAULT_TX, MARKET_TX, "cv.deploy.form"].forEach((k) => store.set(k, null));
 /** `keep` saves the address on the site. Until that has worked, pressing again goes on from the last finished step. */
-export async function deploy(chainId: number, treasury: string, approvers: string[], cap: bigint, deposit: bigint, step: (s: string) => void, keep: (contract: string) => Promise<unknown>) {
+export async function deploy(chainId: number, approvers: string[], cap: bigint, deposit: bigint, step: (s: string) => void, keep: (contract: string) => Promise<unknown>) {
   // First the vault, exactly as Gnosis built it, then our contract on top of it.
   step("1 of 2: deploy the vault");
   const vault = (await import("../contract/vault.json")).default;
   const v = (await once(chainId, VAULT_TX, () => create(chainId, vault.abi as Abi, vault.bytecode as Hex))).contractAddress;
   if (!v) { store.set(VAULT_TX, null); throw new Error("No vault address came back. Use a normal wallet such as MetaMask to deploy."); }
   step("2 of 2: deploy the market contract");
-  const r = await once(chainId, MARKET_TX, async () => create(chainId, ABI, artifact.bytecode as Hex, [USDC[chainId]!, v, (await signer(chainId)).account.address, getAddress(treasury), approvers.map((a) => getAddress(a)), cap, deposit]));
+  const r = await once(chainId, MARKET_TX, async () => create(chainId, ABI, artifact.bytecode as Hex, [USDC[chainId]!, v, (await signer(chainId)).account.address, approvers.map((a) => getAddress(a)), cap, deposit]));
   if (!r.contractAddress) { store.set(MARKET_TX, null); throw new Error("No contract address came back. Use a normal wallet such as MetaMask to deploy."); }
   step("Saving…"); await keep(r.contractAddress); forgetDeploy();
   return r.contractAddress;

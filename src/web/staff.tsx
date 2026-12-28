@@ -5,7 +5,7 @@ import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
 import {isOpen, Link, RESULT, Part, useApp, useBusy, useLoad} from "./ui.tsx";
-import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, read, usdcOf, tokenOf, write} from "./chain.ts";
+import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, dollarOf, payUsdc, read, supplyOf, usdcOf, tokenOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
 
 export default function Staff() {
@@ -199,7 +199,7 @@ function Bars({s}: {s: Stats["series"]}) {
 
 function Dev({load, money}: P & {money: () => void}) {
   const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), st = useLoad(() => api<Stats>("staff/stats"), [], 60_000), [v, setV] = useState<Record<string, string>>({}), [who, setWho] = useState({address: "", name: "", creator: true, approver: false});
-  const c = useLoad(async () => { if (!config.contract) return null; const r = <T,>(f: string) => read<T>(config.chainId, config.contract, f); const [vault, owner, treasury, paused, cap, deposit, fees, need, judges] = await Promise.all([r<string>("vault"), r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("marketCap"), r<bigint>("objectionDeposit"), r<bigint>("feesReady"), r<bigint>("approvals"), r<string[]>("getApprovers")]); return {need: Number(need), judges, vault, owner, treasury, paused, cap, deposit, fees, held: await usdcOf(config.chainId, vault)}; }, [config.contract, config.chainId], 30_000);
+  const c = useLoad(async () => { if (!config.contract) return null; const r = <T,>(f: string) => read<T>(config.chainId, config.contract, f); const [vault, owner, dollar, paused, cap, deposit, fees, need, judges] = await Promise.all([r<string>("vault"), r<string>("owner"), dollarOf(config.chainId, config.contract), r<boolean>("paused"), r<bigint>("marketCap"), r<bigint>("objectionDeposit"), r<bigint>("feesReady"), r<bigint>("approvals"), r<string[]>("getApprovers")]); return {need: Number(need), judges, vault, owner, old: !dollar, paused, cap, deposit, fees, held: await usdcOf(config.chainId, dollar ? config.contract : vault)}; }, [config.contract, config.chainId], 30_000);
   if (!st.d) return <p className="empty">{st.err || "Loading…"}</p>;
   const {total: t, settings: s} = st.d, val = (k: string) => v[k] ?? s[k]!, dirty = Object.keys(v).filter((k) => v[k] !== s[k]);
   const all = async (m: string) => { toast(m); await Promise.all([st.load(), load(), reload(), c.load()]); };
@@ -223,16 +223,30 @@ function Dev({load, money}: P & {money: () => void}) {
         {config.contract && <><button disabled={!!busy} onClick={() => tx("setCreator", [p.address, !!p.creator], p.creator ? "Can open USDC questions." : "Can no longer open USDC questions.")}>{p.creator ? "Allow" : "Remove"} creator on Base</button><button disabled={!!busy} onClick={() => tx("setApprover", [p.address, !!p.approver], p.approver ? "Approver in 48 hours." : "No longer an approver on Base.")}>{p.approver ? "Add" : "Remove"} approver on Base</button></>}</div></li>)}</ul>
       <form className="note" onSubmit={(e) => { e.preventDefault(); void run("Saving…", async () => { await api("staff/person", who); setWho({address: "", name: "", creator: true, approver: false}); await all("Saved."); }); }}><div className="two"><label>Name<input value={who.name} onChange={(e) => setWho({...who, name: e.target.value})} required /></label><label>Wallet address<input value={who.address} onChange={(e) => setWho({...who, address: e.target.value.trim()})} placeholder="0x…" required /></label></div>
         <label className="tick"><input type="checkbox" checked={who.creator} onChange={(e) => setWho({...who, creator: e.target.checked})} />Can create questions</label><label className="tick"><input type="checkbox" checked={who.approver} onChange={(e) => setWho({...who, approver: e.target.checked})} />Can approve results</label><button className="btn main" disabled={!!busy}>{busy || "Save person"}</button></form></section>
-    <section><h2>USDC contract</h2>{!config.contract ? <Deploy people={st.d.people} saved={() => all("Contract deployed and saved.")} chainId={Number(s.chainId)} /> : <>
+    <section><h2>USDC contract</h2>{!config.contract ? <Deploy saved={() => all("Contract deployed and saved.")} chainId={Number(s.chainId)} /> : <>
       <p><a href={`${SCAN}/address/${config.contract}`} target="_blank" rel="noopener noreferrer">{config.contract}</a><br /><span className="mute">{NETWORK}</span></p>
-      {c.d ? <><dl className="facts"><dt>Owner</dt><dd>{short(c.d.owner)}</dd><dt>Fees go to</dt><dd>{short(c.d.treasury)}</dd><dt>Decides results</dt><dd>{c.d.judges.map(short).join(", ")}{c.d.judges.length > 1 && ` (${c.d.need} must agree)`}</dd><dt>Most money per question</dt><dd>{usd(Number(c.d.cap))}</dd><dt>Objection deposit</dt><dd>{usd(Number(c.d.deposit))}</dd><dt>USDC in the vault</dt><dd>{usd(Number(c.d.held))}</dd><dt>Vault</dt><dd><a href={`${SCAN}/address/${c.d.vault}`} target="_blank" rel="noopener noreferrer">{short(c.d.vault)}</a></dd></dl>
+      {c.d?.old && !t.cMarkets && <><p className="warn"><b>This is the first version. It has no emergency withdrawal.</b> No question is open on it, so nothing is lost by replacing it. Deploy the new one here, before you open a question.</p>
+        <Deploy again saved={() => all("The new contract is deployed and saved.")} chainId={Number(s.chainId)} /></>}
+      {c.d?.old && !t.cMarkets ? null : c.d ? <><dl className="facts"><dt>Owner</dt><dd>{short(c.d.owner)}</dd><dt>Decides results</dt><dd>{c.d.judges.map(short).join(", ")}{c.d.judges.length > 1 && ` (${c.d.need} must agree)`}</dd><dt>Most money per question</dt><dd>{usd(Number(c.d.cap))}</dd><dt>Objection deposit</dt><dd>{usd(Number(c.d.deposit))}</dd><dt>USDC held now</dt><dd>{usd(Number(c.d.held))}</dd><dt>Vault</dt><dd><a href={`${SCAN}/address/${c.d.vault}`} target="_blank" rel="noopener noreferrer">{short(c.d.vault)}</a></dd></dl>
         <div className="chips"><button disabled={!!busy} onClick={() => { const a = prompt("Most USDC one question may hold", String(Number(c.d!.cap) / 1e6)), b = a && prompt("Objection deposit in USDC", String(Number(c.d!.deposit) / 1e6)); if (a && b && Number(a) > 0 && Number(b) >= 0) void tx("setLimits", [BigInt(Math.round(Number(a) * 1e6)), BigInt(Math.round(Number(b) * 1e6))], "Limits saved."); }}>Change limits</button>
           {c.d.judges.length > 1 && <button disabled={!!busy} onClick={() => { const n = Number(prompt("How many approvers must agree?", String(c.d!.need))); if (Number.isInteger(n) && n > 0 && n <= c.d!.judges.length) void tx("setApprovals", [BigInt(n)], "Saved."); }}>Approvers who must agree</button>}</div>
         <p><button className="btn main" onClick={money}>Withdraw or pause</button></p></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
-      <p><button className={s.real === "1" ? "btn line" : "btn main"} disabled={!!busy} onClick={() => (s.real === "1" || confirm("This shows REAL MONEY trading to everyone. Has a lawyer cleared it and has the contract been checked by an outside auditor?")) && void save({real: s.real === "1" ? "0" : "1"}, s.real === "1" ? "The USDC side is hidden." : "The USDC side is live.")}>{s.real === "1" ? "Hide the USDC side" : "Show the USDC side to everyone"}</button></p>
+      <p><button className={s.real === "1" ? "btn line" : "btn main"} disabled={!!busy || (s.real !== "1" && !!c.d?.old)} onClick={() => (s.real === "1" || confirm("This shows REAL MONEY trading to everyone. Has a lawyer cleared it and has the contract been checked by an outside auditor?")) && void save({real: s.real === "1" ? "0" : "1"}, s.real === "1" ? "The USDC side is hidden." : "The USDC side is live.")}>{s.real === "1" ? "Hide the USDC side" : "Show the USDC side to everyone"}</button></p>
       <p className="mute">The source code is not published. Basescan shows only the compiled code.</p></>}</section>
     <section><h2>What staff did</h2><ul className="log">{st.d.log.map((l, i) => <li key={i}>{l.what} <small>{short(l.address)} · {ago(l.at)}</small></li>)}</ul></section>
   </div>;
+}
+
+/** Where to, how much, and a button. The wallet is typed or pasted each time; nothing is fixed. */
+function Out({all, label, note, busy, danger, send}: {all: number; label: string; note?: string; busy: string; danger?: boolean; send: (to: string, amount: bigint) => Promise<unknown> | void}) {
+  const {wallet} = useApp(), [to, setTo] = useState(""), [text, setText] = useState(""), n = Math.round((Number(text) || 0) * 1e6), good = /^0x[0-9a-f]{40}$/i.test(to);
+  return <form className="note" onSubmit={(e) => { e.preventDefault(); void Promise.resolve(send(to, BigInt(n))).then(() => setText("")); }}>
+    <label>Send to<input value={to} onChange={(e) => setTo(e.target.value.trim())} placeholder="0x… any wallet you choose" /></label>
+    {wallet && to.toLowerCase() !== wallet.toLowerCase() && <button type="button" className="copy" onClick={() => setTo(wallet)}>Use my connected wallet {short(wallet)}</button>}
+    <label>Amount in USDC<input inputMode="decimal" value={text} onChange={(e) => setText(e.target.value)} placeholder="0" /></label>
+    <div className="chips"><Part all={all} set={setText} /></div>
+    {to && !good && <p className="mute">That is not a wallet address yet.</p>}{n > all && <p className="mute">There is only {usd(all)}.</p>}{note && <p className="mute">{note}</p>}
+    <button className={danger ? "btn main red" : "btn main"} disabled={!!busy || !good || n <= 0 || n > all}>{busy || label}</button></form>;
 }
 
 /** Withdrawals and the emergency stop. Everything here is a call the contract allows only its owner to make. */
@@ -242,8 +256,10 @@ function Money({d, load}: P) {
   const c = useLoad(async () => {
     if (!config.contract) return null;
     const r = <T,>(n: string, a: unknown[] = []) => read<T>(config.chainId, config.contract, n, a);
-    const [vault, owner, treasury, paused, fees, spare, list] = await Promise.all([r<string>("vault"), r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("feesReady"), r<bigint>("spare"), r<[{seedLeft: bigint; creator: string; settled: boolean}[], number[]]>("getMarkets", [ids.map(BigInt)])]);
-    return {owner, treasury, paused, fees: Number(fees), spare, seeds: new Map(ids.map((id, i) => [id, {left: Number(list[0][i]!.seedLeft), settled: list[0][i]!.settled, by: list[0][i]!.creator}])), held: Number(await usdcOf(config.chainId, vault))};
+    const dollar = await dollarOf(config.chainId, config.contract);
+    const [vault, owner, paused, fees, spare, list] = await Promise.all([r<string>("vault"), r<string>("owner"), r<boolean>("paused"), r<bigint>("feesReady"), r<bigint>("spare"), r<[{seedLeft: bigint; creator: string; settled: boolean}[], number[]]>("getMarkets", [ids.map(BigInt)])]);
+    const [held, users, missing] = await Promise.all([usdcOf(config.chainId, dollar ? config.contract : vault), dollar ? supplyOf(config.chainId, dollar) : 0n, dollar ? r<bigint>("missing") : 0n]);
+    return {old: !dollar, owner, paused, fees: Number(fees), spare, users: Number(users), missing, seeds: new Map(ids.map((id, i) => [id, {left: Number(list[0][i]!.seedLeft), settled: list[0][i]!.settled, by: list[0][i]!.creator}])), held: Number(held)};
   }, [config.contract, config.chainId, ids.join()], 30_000);
   const tx = (n: string, a: unknown[], t: string) => wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, n, a); toast(t); await Promise.all([c.load(), load(), reload()]); }) : ask("wallet");
   const pausedHere = config.paused, halt = (on: boolean) => c.d && !wallet ? ask("wallet") : run("Pausing…", async (step) => {
@@ -257,16 +273,22 @@ function Money({d, load}: P) {
   const back = ended.map((e) => ({e, list: e.markets.flatMap((m) => { const s = m.chain && x?.seeds.get(m.chain.id); return s && (s.left > 0 || !s.settled) ? [{id: m.chain!.id, ...s}] : []; })})).filter((r) => r.list.length);
   return <div className="dev">
     <section><h2>Pause everything</h2><p>{all ? <b>Buying is paused on every question.</b> : any ? <b>Only half paused. Press Pause everything to finish.</b> : "Trading is on."}</p>
-      <p className="mute">One press stops buying on all questions, {x ? "points and USDC. Your wallet asks once, because USDC is paused on Base itself" : "for everyone"}. People can still sell and collect. To pause one question only, use Questions.</p><div className="chips">
+      <p className="mute">One press stops buying on all questions, {x ? "points and USDC. Your wallet asks once, because USDC is paused on Base itself" : "for everyone"}. {x?.missing ? "Selling and collecting are stopped too, until the emergency money is back." : "People can still sell and collect."} To pause one question only, use Questions.</p><div className="chips">
       {!all && <button disabled={!!busy || (!!config.contract && !x)} onClick={() => confirm("Pause buying on every question?") && void halt(true)}>{busy || "Pause everything"}</button>}
-      {any && <button disabled={!!busy} onClick={() => void halt(false)}>{busy || "Resume everything"}</button>}</div></section>
+      {any && <button disabled={!!busy || !!x?.missing} onClick={() => void halt(false)}>{busy || "Resume everything"}</button>}</div></section>
     {!config.contract ? <section><h2>Withdraw</h2><p className="empty">Withdrawals open here once the contract is deployed. You do that in Dev.</p></section> : !x ? <p className="empty">{c.err || "Reading the contract…"}</p> : <>
       {notOwner && <p className="warn">Connect the owner wallet {short(x.owner)} to withdraw.</p>}
-      <section><h2>Fees</h2><p><b className="big">{usd(x.fees)}</b> ready. All of it goes to {short(x.treasury)} in one go.</p><div className="chips">
-        <button disabled={!!busy || !x.fees} onClick={() => tx("sendFees", [], "Fees sent to your fee wallet.")}>Withdraw fees</button>
-        <button disabled={!!busy} onClick={() => { const a = prompt("Wallet that receives the fees (0x…)", x.treasury)?.trim(); if (a && good(a)) void tx("setTreasury", [a], "Fees now go there."); else if (a) toast("That is not a wallet address."); }}>Change fee wallet</button></div></section>
-      <section><h2>Starting money</h2><p className="mute">What is left of the money that opened a question. It returns to the wallet that put it in, after the question ends.</p>
-        {back.length ? <ul className="desk">{back.map(({e, list}) => <li key={e.id}><b>{e.icon} {e.title}</b><p className="mute">{list.every((s) => s.settled) ? usd(list.reduce((a, s) => a + s.left, 0)) : "Worked out when you withdraw. Goes"} to {short(list[0]!.by)}</p><div className="chips"><button disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { for (const s of list) await write(config.chainId, config.contract, "returnSeed", [BigInt(s.id)]); toast("The starting money was sent back."); await c.load(); }) : ask("wallet")}>Withdraw</button></div></li>)}</ul> : <p className="empty">Nothing to withdraw yet.</p>}</section>
+      <section><h2>Emergency withdrawal</h2>{x.old ? <p className="warn">The contract deployed now is the first version and can't do this. Open Dev and deploy the new one.</p> : <>
+        <p><b className="big">{usd(x.held)}</b> in the contract now. {usd(x.users)} is needed to back all shares.</p>
+        <p className="mute">For a hack or a serious fault only. It moves the USDC, users' money included, to the wallet you choose, and pauses everything. Until all of it is back, nobody can buy, sell or collect, so nobody loses their place. Users see a notice.</p>
+        {x.missing > 0n && <div className="warn"><p><b>{usd(Number(x.missing))} is away.</b> Send it back to open the market again. You can do it here from the connected wallet, or send USDC on Base to the contract address from any wallet.</p>
+          <div className="chips"><button disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { const mine = await usdcOf(config.chainId, wallet); if (!mine) throw new Error("The connected wallet holds no USDC. Connect the wallet that has it."); await payUsdc(config.chainId, config.contract, mine < x.missing ? mine : x.missing); toast(mine < x.missing ? "Part of it is back." : "All of it is back. Press Resume everything."); await c.load(); }) : ask("wallet")}>{busy || "Send it back"}</button><button onClick={() => void navigator.clipboard.writeText(config.contract).then(() => toast("Contract address copied."))}>Copy contract address</button></div></div>}
+        <Out all={x.held} label="Withdraw now" danger busy={busy} note="Check every letter of the address. A transfer can't be undone." send={(to, amount) => { if (!wallet) return ask("wallet"); if (!confirm(`EMERGENCY: move ${usd(Number(amount))} to ${to}? Everything is paused, and users can't sell or collect until it is back.`)) return; return run("Check your wallet…", async () => {
+          await write(config.chainId, config.contract, "emergencyWithdraw", [to, amount]); toast("Withdrawn. Everything is paused."); await api("staff/settings", {paused: "1"}); await Promise.all([c.load(), load(), reload()]); }); }} /></>}</section>
+      <section><h2>Fees</h2><p><b className="big">{usd(x.fees)}</b> ready.</p>
+        {!x.old && <Out all={x.fees} label="Withdraw fees" busy={busy} send={(to, amount) => tx("withdrawFees", [to, amount], "Fees sent.")} />}</section>
+      <section><h2>Starting money</h2><p className="mute">What is left of the money that opened a question. After the question ends, the wallet that put it in can send it to any wallet.</p>
+        {back.length ? <ul className="desk">{back.map(({e, list}) => <li key={e.id}><b>{e.icon} {e.title}</b><p className="mute">{list.every((s) => s.settled) ? usd(list.reduce((a, s) => a + s.left, 0)) : "Worked out when you withdraw."} Put in by {short(list[0]!.by)}</p><div className="chips"><button disabled={!!busy} onClick={() => { if (!wallet) return ask("wallet"); const to = prompt("Wallet to send it to (0x…)", list[0]!.by)?.trim(); if (!to) return; if (!good(to)) return toast("That is not a wallet address.", true); void run("Check your wallet…", async () => { for (const s of list) await write(config.chainId, config.contract, "returnSeed", [BigInt(s.id), to]); toast("The starting money was sent."); await c.load(); }); }}>Withdraw</button></div></li>)}</ul> : <p className="empty">Nothing to withdraw yet.</p>}</section>
       <section><h2>Sent by mistake</h2><p>{x.spare ? <><b>{usd(Number(x.spare))}</b> USDC reached the contract and belongs to nobody.</> : "No stray USDC in the contract."} If someone sent money or another token to the contract address by accident, send it back from here.</p>
         <p className="mute">ETH can't get stuck here. The contract refuses it, so it stays with the person who tried to send it. Wrapped ETH (WETH) is a token: use its address below.</p>
         <form className="note" onSubmit={(e) => { e.preventDefault(); if (!wallet) return ask("wallet"); void run("Check your wallet…", async () => {
@@ -277,24 +299,23 @@ function Money({d, load}: P) {
           <div className="two"><label>Amount in USDC<input inputMode="decimal" value={f.amount} disabled={!!f.token} onChange={(e) => setF({...f, amount: e.target.value})} placeholder={String(Number(x.spare) / 1e6)} /></label><label>Or another token's address<input value={f.token} onChange={(e) => setF({...f, token: e.target.value.trim()})} placeholder="0x… sends all of it" /></label></div>
           <div className="chips"><Part all={Number(x.spare)} off={!!f.token} set={(amount) => setF({...f, amount})} /></div>
           <button className="btn main" disabled={!!busy || !good(f.to) || (f.token ? !good(f.token) : raw <= 0n || raw > x.spare)}>{busy || "Send"}</button></form></section>
-      <section><h2>Users' money</h2><p><b className="big">{usd(x.held)}</b> in the vault.</p><p className="mute">Nobody can withdraw this, us included. The vault pays only whoever holds the shares. If something goes wrong: pause buying, then close the question and choose Void in Results. Every share then pays $0.50, and people collect it themselves.</p></section></>}
+</>}
   </div>;
 }
 
-function Deploy({people, saved, chainId}: {people: Stats["people"]; saved: () => Promise<void>; chainId: number}) {
-  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [g, setG] = useState(() => { const kept = {treasury: "", cap: "1000", deposit: "20"}; try { return {...kept, ...JSON.parse(store.get("cv.deploy.form") ?? "{}") as typeof kept}; } catch { return kept; } });
+function Deploy({saved, chainId, again}: {saved: () => Promise<void>; chainId: number; again?: boolean}) {
+  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [g, setG] = useState(() => { const kept = {cap: "1000", deposit: "20"}; try { return {...kept, ...JSON.parse(store.get("cv.deploy.form") ?? "{}") as typeof kept}; } catch { return kept; } });
   // Kept on this device, so a reload in the middle doesn't lose what was typed.
-  const f = {...g, treasury: g.treasury || wallet || ""}, setF = (x: typeof g) => { setG(x); store.set("cv.deploy.form", JSON.stringify(x)); };
-  const good = (a: string) => /^0x[0-9a-f]{40}$/i.test(a), ok = good(f.treasury) && Number(f.cap) >= 1 && Number(f.deposit) >= 0;
+  const f = g, setF = (x: typeof g) => { setG(x); store.set("cv.deploy.form", JSON.stringify(x)); };
+  const ok = Number(f.cap) >= 1 && Number(f.deposit) >= 0;
   // Say what is missing, instead of only a grey button.
-  const need = halfDeployed(true) ? [] : [!good(f.treasury) && "Fill in the wallet that receives the fees.", !(Number(f.cap) >= 1) && "The most one question may hold must be 1 USDC or more.", !(Number(f.deposit) >= 0) && "Check the objection deposit."].filter(Boolean) as string[];
-  return <div className="form"><p>Not deployed yet. It goes on Base, and your wallet pays a small network fee in ETH.</p>
-    <p className="warn">Real money. The vault has been audited. Our own part is tested, but no outside auditor has checked it yet. Start with a low limit per question.</p>
-    <label>Wallet that receives the fees<input value={f.treasury} placeholder="0x…" onChange={(e) => setF({...f, treasury: e.target.value.trim()})} /></label>
-    <p><b>Only your wallet{wallet && ` ${short(wallet)}`} decides the results.</b> <span className="mute">It also becomes the owner. Keep it safe: whoever controls it controls the results.</span></p>
+  const need = halfDeployed(true) ? [] : [!(Number(f.cap) >= 1) && "The most one question may hold must be 1 USDC or more.", !(Number(f.deposit) >= 0) && "Check the objection deposit."].filter(Boolean) as string[];
+  return <div className="form"><p>{!again && "Not deployed yet. "}It goes on Base, and your wallet pays a small network fee in ETH.</p>
+    <p className="warn">Real money. The vault that issues the shares has been audited. Our own part, which holds the USDC, is tested, but no outside auditor has checked it yet. Start with a low limit per question.</p>
+    <p><b>Only your wallet{wallet && ` ${short(wallet)}`} decides the results.</b> <span className="mute">It also becomes the owner, and is the only one that can withdraw fees or make an emergency withdrawal, to any wallet you choose. Keep it safe: whoever controls it controls all the money.</span></p>
     <div className="two"><label>Most USDC one question may hold<input inputMode="decimal" value={f.cap} onChange={(e) => setF({...f, cap: e.target.value})} /></label><label>Objection deposit (USDC)<input inputMode="decimal" value={f.deposit} onChange={(e) => setF({...f, deposit: e.target.value})} /></label></div>
-    <p className="mute">Your wallet asks twice: once for the vault that holds the money (Gnosis Conditional Tokens, the same open and audited contract Polymarket uses, unchanged) and once for our market contract.</p>
+    <p className="mute">Your wallet asks twice: once for the vault that issues the shares (Gnosis Conditional Tokens, the same open and audited contract Polymarket uses, unchanged) and once for our market contract.</p>
     {!!wallet && need.length > 0 && <div className="warn"><b>Before you can deploy:</b><ul>{need.map((x) => <li key={x}>{x}</li>)}</ul></div>}
-    <button className="btn main" disabled={!!busy || (!!wallet && !ok && !halfDeployed(true))} onClick={() => wallet ? run("Check your wallet…", async (step) => { const contract = await deploy(chainId, f.treasury, [wallet], BigInt(Math.round(Number(f.cap) * 1e6)), BigInt(Math.round(Number(f.deposit) * 1e6)), step, (x) => api("staff/settings", {contract: x, chainId: String(chainId)})); await saved(); toast(`Deployed at ${contract}`); }) : ask("wallet")}>{busy || (!wallet ? "Connect wallet" : halfDeployed() ? "Continue the deployment" : `Deploy on ${NETWORK}`)}</button>
+    <button className="btn main" disabled={!!busy || (!!wallet && !ok && !halfDeployed(true))} onClick={() => wallet ? run("Check your wallet…", async (step) => { const contract = await deploy(chainId, [wallet], BigInt(Math.round(Number(f.cap) * 1e6)), BigInt(Math.round(Number(f.deposit) * 1e6)), step, (x) => api("staff/settings", {contract: x, chainId: String(chainId)})); await saved(); toast(`Deployed at ${contract}`); }) : ask("wallet")}>{busy || (!wallet ? "Connect wallet" : halfDeployed() ? "Continue the deployment" : `Deploy on ${NETWORK}`)}</button>
     {!busy && halfDeployed() && <p className="mute">Your last deployment stopped halfway. Continue goes on from there, without paying again. <button type="button" className="copy" onClick={() => { if (confirm("Forget the half-finished deployment and start again? You pay the network fee again.")) { forgetDeploy(); setF({...f}); } }}>Start again</button></p>}</div>;
 }

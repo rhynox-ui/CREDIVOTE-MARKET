@@ -9,7 +9,7 @@ import {deployVault} from "./CredivoteMarket.test";
 it("site price vectors match the contract", async () => {
   const [o, a, b] = await ethers.getSigners();
   const usdc = await (await ethers.getContractFactory("TestUSDC")).deploy();
-  const m = await (await ethers.getContractFactory("CredivoteMarket")).deploy(usdc, await deployVault(), o, o, [a, b], 10n ** 15n, 0);
+  const m = await (await ethers.getContractFactory("CredivoteMarket")).deploy(usdc, await deployVault(), o, [a, b], 10n ** 15n, 0);
   await usdc.mint(o, 10n ** 16n);
   await usdc.approve(m, ethers.MaxUint256);
   const close = (await time.latest()) + 9999999;

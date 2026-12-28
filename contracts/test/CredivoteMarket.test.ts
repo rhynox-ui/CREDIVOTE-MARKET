@@ -11,11 +11,11 @@ export const deployVault = async () => (await (await new ethers.ContractFactory(
 const code = ethers.AbiCoder.defaultAbiCoder();
 
 async function setup() {
-  const [owner, treasury, a1, a2, a3, ann, ben, stranger, late] = await ethers.getSigners();
+  const [owner, treasury, a1, a2, a3, ann, ben, stranger, late, safe] = await ethers.getSigners();
   const usdc = await (await ethers.getContractFactory("TestUSDC")).deploy();
   const vault = await deployVault();
   const M = await ethers.getContractFactory("CredivoteMarket");
-  const m = await M.deploy(usdc, vault, owner, treasury, [a1, a2, a3], U(1_000_000), U(50));
+  const m = await M.deploy(usdc, vault, owner, [a1, a2, a3], U(1_000_000), U(50));
   for (const s of [owner, ann, ben, stranger]) {
     await usdc.mint(s, U(500_000));
     await usdc.connect(s).approve(m, ethers.MaxUint256);
@@ -30,7 +30,8 @@ async function setup() {
     list.forEach((i, k) => ([i.yesId, i.noId] as const).forEach((x, side) => { if (held[k]![side]) { t.push(x); v.push(held[k]![side]!); q.push(ids[k]!); } }));
     return vault.connect(p).safeBatchTransferFrom(p, m, t, v, code.encode(["uint256[]"], [q]));
   };
-  return {owner, treasury, a1, a2, a3, ann, ben, stranger, late, usdc, vault, m, M, close, info, sell, claim};
+  const usd = await ethers.getContractAt("CredivoteDollar", await m.dollar());
+  return {usd, owner, treasury, a1, a2, a3, ann, ben, stranger, late, safe, usdc, vault, m, M, close, info, sell, claim};
 }
 const decided = async (x: Awaited<ReturnType<typeof setup>>, r: number) => {
   await time.increaseTo(x.close);
@@ -134,9 +135,9 @@ describe("CredivoteMarket", () => {
     await expect(x.claim(ann, [0])).to.changeTokenBalance(usdc, ann, yes);
     await expect(x.claim(ben, [0])).to.be.revertedWithCustomError(m, "Nothing"); // only wrong answers
     const pool = (await x.info()).yes;
-    await expect(m.connect(ben).returnSeed(0)).to.changeTokenBalance(usdc, owner, pool);
-    await expect(m.returnSeed(0)).to.be.revertedWithCustomError(m, "Nothing");
-    await m.sendFees();
+    await expect(m.connect(ben).returnSeed(0, owner)).to.changeTokenBalance(usdc, owner, pool);
+    await expect(m.returnSeed(0, owner)).to.be.revertedWithCustomError(m, "Nothing");
+    await m.withdrawFees(owner, await m.feesReady());
     expect(await usdc.balanceOf(m)).to.equal(0); // everything is accounted for
   });
 
@@ -190,7 +191,7 @@ describe("CredivoteMarket", () => {
     await decided(x, 3);
     await time.increase(DAY);
     await expect(x.claim(x.ann, [0])).to.changeTokenBalance(x.usdc, x.ann, yes / 2n);
-    await x.m.returnSeed(0);
+    await x.m.returnSeed(0, x.owner);
   });
 
   it("money never gets stuck: after 30 days without a result anyone can void", async () => {
@@ -261,14 +262,19 @@ describe("CredivoteMarket", () => {
     await expect(x.m.closeEarly([0])).to.be.revertedWithCustomError(x.m, "Closed");
   });
 
-  it("every control is owner only, and fees only go to the treasury", async () => {
+  it("every control is owner only, and fees go where the owner says, in parts or all", async () => {
     const x = await loadFixture(setup);
     const s = x.m.connect(x.stranger);
-    for (const call of [() => s.setCreator(x.ann, true), () => s.setApprover(x.ann, true), () => s.setTreasury(x.ann), () => s.setPaused(true), () => s.setLimits(1, 1)])
+    for (const call of [() => s.setCreator(x.ann, true), () => s.setApprover(x.ann, true), () => s.emergencyWithdraw(x.stranger, 1), () => s.rescue(x.usdc, x.stranger, 1), () => s.setPaused(true), () => s.setLimits(1, 1)])
       await expect(call()).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
     await expect(x.m.renounceOwnership()).to.be.reverted;
     await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
-    await expect(s.sendFees()).to.changeTokenBalance(x.usdc, x.treasury, await x.m.feesReady());
+    await expect(s.withdrawFees(x.stranger, 1)).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    const fees = await x.m.feesReady(), quarter = fees / 4n;
+    await expect(x.m.withdrawFees(ethers.ZeroAddress, 1)).to.be.revertedWithCustomError(x.m, "BadInput"); await expect(x.m.withdrawFees(x.m, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    for (const n of [0n, fees + 1n]) await expect(x.m.withdrawFees(x.treasury, n)).to.be.revertedWithCustomError(x.m, "Nothing");
+    await expect(x.m.withdrawFees(x.ben, quarter)).to.changeTokenBalance(x.usdc, x.ben, quarter); expect(await x.m.feesReady()).to.equal(fees - quarter);
+    await expect(x.m.withdrawFees(x.treasury, fees - quarter)).to.changeTokenBalance(x.usdc, x.treasury, fees - quarter);
   });
 
   it("one question can be paused alone; its holders can still sell", async () => {
@@ -300,8 +306,8 @@ describe("CredivoteMarket", () => {
     await expect(x.m.rescue(await x.vault.getAddress(), x.owner, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
     await expect(x.m.rescue(at, x.ben, U(7))).to.changeTokenBalance(x.usdc, x.ben, U(7)); await none();
     await x.m.connect(x.ben).takeRefund(); await none();
-    await x.m.returnSeed(0); await none();
-    await x.m.sendFees(); await none();
+    await x.m.returnSeed(0, x.owner); await none();
+    await x.m.withdrawFees(x.treasury, await x.m.feesReady()); await none();
     expect(await all()).to.equal(0); expect(await x.m.owed()).to.equal(0);
     const other = await (await ethers.getContractFactory("TestUSDC")).deploy();
     await other.mint(x.m, 5); await expect(x.m.rescue(other, x.owner, 5)).to.changeTokenBalance(other, x.owner, 5);
@@ -309,10 +315,10 @@ describe("CredivoteMarket", () => {
 
   it("one approver, the owner: decides alone, still with 24 hours to object, and can ask for two later", async () => {
     const x = await loadFixture(setup);
-    await expect(x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
-    await expect(x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [x.a1, x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.M.deploy(x.usdc, x.vault, x.owner, [], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.M.deploy(x.usdc, x.vault, x.owner, [x.a1, x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
     expect(await x.m.approvals()).to.equal(2);
-    const m = await x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [x.owner], U(1_000_000), U(50));
+    const m = await x.M.deploy(x.usdc, x.vault, x.owner, [x.owner], U(1_000_000), U(50));
     expect(await m.approvals()).to.equal(1);
     for (const p of [x.owner, x.ann, x.ben]) await x.usdc.connect(p).approve(m, ethers.MaxUint256);
     const close = (await time.latest()) + DAY;
@@ -338,17 +344,77 @@ describe("CredivoteMarket", () => {
     for (const to of [x.m, x.vault]) for (const data of ["0x", "0x12345678"]) await expect(x.ann.sendTransaction({to, value: 1n, data})).to.be.reverted;
   });
 
+  it("emergency: the owner moves everyone's USDC to a wallet of their choice, nobody is paid until it is back, then all are paid in full", async () => {
+    const x = await loadFixture(setup), away = async (p: Promise<unknown>) => expect(p).to.be.revertedWithCustomError(x.m, "MoneyAway");
+    await x.m.create([{ref: REF, closeTime: x.close, feeRate: 400, seed: U(100), start: 5000}]);
+    await x.m.connect(x.ann).buy(0, true, U(500), 0, FAR); await x.m.connect(x.ben).buy(1, false, U(300), 0, FAR);
+    const held = await x.usdc.balanceOf(x.m);
+    for (const p of [x.ann, x.a1, x.safe, x.treasury]) await expect(x.m.connect(p).emergencyWithdraw(x.safe, 1)).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    await expect(x.m.emergencyWithdraw(x.safe, 0)).to.be.revertedWithCustomError(x.m, "Nothing");
+    await expect(x.m.emergencyWithdraw(x.safe, held + 1n)).to.be.reverted;
+    await expect(x.m.emergencyWithdraw(x.safe, held / 4n)).to.changeTokenBalance(x.usdc, x.safe, held / 4n);   // 25%
+    expect(await x.m.paused()).to.equal(true); expect(await x.m.missing()).to.equal(held / 4n);
+    await expect(x.m.emergencyWithdraw(x.safe, held - held / 4n)).to.changeTokenBalance(x.usdc, x.safe, held - held / 4n); // the rest
+    expect(await x.usdc.balanceOf(x.m)).to.equal(0); expect(await x.m.missing()).to.equal(held);
+    // Not even by switching buying on again: new money must never pay old debts.
+    await x.m.setPaused(false);
+    await away(x.m.connect(x.ben).buy(0, true, U(10), 0, FAR));
+    await away(x.m.create([{ref: REF, closeTime: x.close, feeRate: 400, seed: U(10), start: 5000}]));
+    await away(x.sell(x.ann, 0, true, U(10))); await away(x.m.withdrawFees(x.treasury, await x.m.feesReady()));
+    // One missing cent of a cent still stops everything, so nobody can be first.
+    await x.usdc.connect(x.safe).transfer(x.m, held - 1n);
+    await away(x.sell(x.ann, 0, true, U(10)));
+    expect(await x.m.spare()).to.equal(0); await expect(x.m.rescue(x.usdc, x.owner, 1)).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    await x.usdc.connect(x.safe).transfer(x.m, 1n);
+    expect(await x.m.missing()).to.equal(0);
+    await x.sell(x.ann, 0, true, U(10)); await x.m.connect(x.ben).buy(0, true, U(10), 0, FAR);
+    // Away again while results come in: collecting waits, and pays in full later.
+    const all = await x.usdc.balanceOf(x.m); await x.m.emergencyWithdraw(x.safe, all);
+    await time.increaseTo(x.close); for (const a of [x.a1, x.a2]) await x.m.connect(a).vote([0, 1], [1, 2]);
+    await time.increase(DAY);
+    await away(x.claim(x.ann, [0])); await away(x.m.returnSeed(1, x.owner));
+    await x.m.settle([0]);
+    const [[yes]] = await x.m.getShares(x.ann, [0]);
+    await x.vault.connect(x.ann).redeemPositions(x.usd, ethers.ZeroHash, (await x.info()).conditionId, [1, 2]);
+    await away(x.m.connect(x.ann).cash(yes));
+    await x.usdc.connect(x.safe).transfer(x.m, all);
+    await expect(x.m.connect(x.ann).cash(yes)).to.changeTokenBalance(x.usdc, x.ann, yes);
+    const [[, no]] = await x.m.getShares(x.ben, [1]); await expect(x.claim(x.ben, [0, 1])).to.changeTokenBalance(x.usdc, x.ben, no + (await x.m.getShares(x.ben, [0]))[0][0]);
+    await x.m.returnSeed(0, x.owner); await x.m.returnSeed(1, x.owner); await x.m.withdrawFees(x.treasury, await x.m.feesReady());
+    expect(await x.usdc.balanceOf(x.m)).to.equal(await x.usd.totalSupply()); expect(await x.usd.totalSupply()).to.be.lessThan(4n);
+  });
+
+  it("emergency: any wallet, a new one each time; the creator's starting money too, but nobody else can redirect it", async () => {
+    const x = await loadFixture(setup);
+    for (const to of [ethers.ZeroAddress, x.m, x.vault]) await expect(x.m.emergencyWithdraw(to, 5)).to.be.revertedWithCustomError(x.m, "BadInput");
+    for (const to of [x.ben, x.late]) await expect(x.m.emergencyWithdraw(to, 5)).to.changeTokenBalance(x.usdc, to, 5);
+    await x.usdc.connect(x.ben).transfer(x.m, 10); await x.m.setPaused(false);
+    await decided(x, 1); await time.increase(DAY); await x.m.settle([0]);
+    const pool = (await x.info()).seedLeft;
+    await expect(x.m.connect(x.stranger).returnSeed(0, x.stranger)).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    for (const to of [ethers.ZeroAddress, x.m]) await expect(x.m.returnSeed(0, to)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.m.returnSeed(0, x.late)).to.changeTokenBalance(x.usdc, x.late, pool);
+    await expect(x.m.rescue(x.usdc, x.m, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+  });
+
+  it("Credivote Dollars are made and destroyed only by the market", async () => {
+    const x = await loadFixture(setup);
+    for (const p of [x.owner, x.ann]) { await expect(x.usd.connect(p).mint(1)).to.be.reverted; await expect(x.usd.connect(p).burn(x.vault, 1)).to.be.reverted; }
+    expect(await x.usd.decimals()).to.equal(6); expect(await x.usd.market()).to.equal(await x.m.getAddress());
+  });
+
   it("the vault is Gnosis Conditional Tokens, byte for byte", async () => {
     const x = await loadFixture(setup);
     expect(await ethers.provider.getCode(x.vault)).to.equal(VAULT.deployedBytecode);
   });
 
-  it("the money is in the vault, not here, and the shares are in people's own wallets", async () => {
+  it("every share is backed by USDC here, and the shares are in people's own wallets", async () => {
     const x = await loadFixture(setup);
     await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
     const i = await x.info(), [[yes]] = await x.m.getShares(x.ann, [0]);
-    expect(await x.usdc.balanceOf(x.vault)).to.equal(i.sets);
-    expect(await x.usdc.balanceOf(x.m)).to.equal(await x.m.feesReady());
+    expect(await x.usd.balanceOf(x.vault)).to.equal(i.sets);
+    expect(await x.usd.totalSupply()).to.equal(i.sets);
+    expect(await x.usdc.balanceOf(x.m)).to.equal(i.sets + await x.m.feesReady());
     expect(await x.vault.balanceOf(x.ann, i.yesId)).to.equal(yes);
     expect(await x.vault.isApprovedForAll(x.ann, x.m)).to.equal(false);
     // shares can be sent to someone else
@@ -356,15 +422,19 @@ describe("CredivoteMarket", () => {
     expect((await x.m.getShares(x.ben, [0]))[0][0]).to.equal(yes);
   });
 
-  it("winners can collect from the vault itself, without this contract", async () => {
+  it("winners can cash in at the vault itself and swap the dollars for USDC", async () => {
     const x = await loadFixture(setup);
     await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
     await decided(x, 1);
     await time.increase(DAY);
     await x.m.connect(x.stranger).settle([0]);
     const [[yes]] = await x.m.getShares(x.ann, [0]);
-    await expect(x.vault.connect(x.ann).redeemPositions(x.usdc, ethers.ZeroHash, (await x.info()).conditionId, [1, 2])).to.changeTokenBalance(x.usdc, x.ann, yes);
-    await x.m.returnSeed(0);
+    await expect(x.vault.connect(x.ann).redeemPositions(x.usd, ethers.ZeroHash, (await x.info()).conditionId, [1, 2])).to.changeTokenBalance(x.usd, x.ann, yes);
+    await expect(x.m.connect(x.ann).cash(yes + 1n)).to.be.reverted;
+    await expect(x.m.connect(x.ben).cash(1)).to.be.reverted;
+    await expect(x.m.connect(x.ann).cash(0)).to.be.revertedWithCustomError(x.m, "Nothing");
+    await expect(x.m.connect(x.ann).cash(yes)).to.changeTokenBalance(x.usdc, x.ann, yes);
+    await x.m.returnSeed(0, x.owner);
   });
 
   it("nobody but this contract can report a result to the vault", async () => {
@@ -399,13 +469,17 @@ describe("CredivoteMarket", () => {
   it("shares made straight in the vault can be sold, and never stop anyone else from selling", async () => {
     const x = await loadFixture(setup), i = await x.info();
     await x.m.connect(x.ben).buy(0, true, U(50), 0, FAR);
-    await x.usdc.connect(x.ann).approve(x.vault, ethers.MaxUint256);
-    await x.vault.connect(x.ann).splitPosition(x.usdc, ethers.ZeroHash, i.conditionId, [1, 2], U(100_000));
-    await x.sell(x.ann, 0, true, U(100_000));
-    await x.sell(x.ann, 0, false, U(100_000));
+    // Dollars only come out of the vault: by joining pairs there. They can be split again.
+    await x.m.connect(x.ann).buy(0, true, U(20_000), 0, FAR); await x.m.connect(x.ann).buy(0, false, U(20_000), 0, FAR);
+    const [[a, b]] = await x.m.getShares(x.ann, [0]), pair = a < b ? a : b;
+    await x.vault.connect(x.ann).mergePositions(x.usd, ethers.ZeroHash, i.conditionId, [1, 2], pair);
+    await x.usd.connect(x.ann).approve(x.vault, ethers.MaxUint256);
+    await x.vault.connect(x.ann).splitPosition(x.usd, ethers.ZeroHash, i.conditionId, [1, 2], pair);
+    await x.sell(x.ann, 0, true, a);
+    await x.sell(x.ann, 0, false, b);
     const [[yes]] = await x.m.getShares(x.ben, [0]);
     await x.sell(x.ben, 0, true, yes);
-    expect(await x.usdc.balanceOf(x.m)).to.equal(await x.m.feesReady());
+    expect(await x.usdc.balanceOf(x.m)).to.equal(await x.m.feesReady() + await x.usd.totalSupply());
   });
 
   it("the first person to collect gets exactly their own, and the pool's part stays for the creator", async () => {
@@ -418,9 +492,10 @@ describe("CredivoteMarket", () => {
       await x.claim(x.ann, [0]);
       const mine = r === 1 ? y : r === 2 ? n : y / 2n + n / 2n, pool = r === 1 ? i.yes : r === 2 ? i.no : i.yes / 2n + i.no / 2n;
       expect((await x.usdc.balanceOf(x.ann)) - got).to.be.within(mine, mine + 2n);
-      await x.m.returnSeed(0);
+      await x.m.returnSeed(0, x.owner);
       expect((await x.usdc.balanceOf(x.owner)) - own).to.equal(pool);
-      expect(await x.usdc.balanceOf(x.m)).to.equal(await x.m.feesReady());
+      expect(await x.usdc.balanceOf(x.m)).to.equal(await x.m.feesReady() + await x.usd.totalSupply());
+      expect(await x.usd.totalSupply()).to.be.lessThan(4n); // only rounding dust
     }
   });
 
@@ -457,8 +532,12 @@ describe("CredivoteMarket", () => {
         expect(noAll).to.equal(s.sets);
         expect(s.yes > 0n && s.no > 0n).to.equal(true);
       }
-      expect(await x.usdc.balanceOf(x.vault)).to.equal((await x.info(0)).sets + (await x.info(1)).sets);
-      expect(await x.usdc.balanceOf(x.m)).to.equal(await x.m.feesReady());
+      const backing = (await x.info(0)).sets + (await x.info(1)).sets;
+      expect(await x.usd.balanceOf(x.vault)).to.equal(backing);
+      expect(await x.usdc.balanceOf(x.m)).to.equal(backing + await x.m.feesReady());
+      expect((await x.m.missing()) + (await x.m.spare())).to.equal(0);
+      // Now and then everything is moved out and back in the middle of trading.
+      if (i % 20 === 19) { const all = await x.usdc.balanceOf(x.m); await x.m.emergencyWithdraw(x.safe, all); await x.usdc.connect(x.safe).transfer(x.m, all); await x.m.setPaused(false); }
     }
     await time.increaseTo(x.close);
     const res = [1 + (seed % 3), 1 + ((seed + 1) % 3)];
@@ -466,11 +545,11 @@ describe("CredivoteMarket", () => {
     await x.m.connect(x.a3).vote([0, 1], res);
     await time.increase(DAY);
     for (const p of people) await x.claim(p, [0, 1]).catch(ok);
-    await x.m.returnSeed(0);
-    await x.m.returnSeed(1);
-    if (await x.m.feesReady()) await x.m.sendFees();
-    expect(await x.usdc.balanceOf(x.m)).to.equal(0);
-    expect(await x.usdc.balanceOf(x.vault)).to.be.lessThan(20n); // only rounding dust
+    await x.m.returnSeed(0, x.owner);
+    await x.m.returnSeed(1, x.owner);
+    if (await x.m.feesReady()) await x.m.withdrawFees(x.treasury, await x.m.feesReady());
+    expect(await x.usdc.balanceOf(x.m)).to.equal(await x.usd.totalSupply());
+    expect(await x.usdc.balanceOf(x.m)).to.be.lessThan(20n); // only rounding dust
   });
 });
 // Tiny trades may round to nothing; anything else is a real failure.

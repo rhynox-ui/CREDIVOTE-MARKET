@@ -43,6 +43,7 @@ export async function resume(name: string, address: string) {
 const SAY: Record<string, string> = {
   Slippage: "The price just moved. Check it and try again.", Closed: "Trading on this question is closed.", IsPaused: "Buying is paused for a moment.", OverCap: "This question has reached its limit.",
   NotAllowed: "This wallet is not allowed to do that on the contract.", NotClosed: "The question is still open.", AlreadyDecided: "That was already decided.", NotFinal: "The result is not final yet.", Nothing: "There is nothing to take.",
+  MoneyAway: "The USDC was moved to safety in an emergency. Selling and collecting open again when it is back.",
   Expired: "It took too long. Try again.", BadInput: "The contract refused these values.", ERC20InsufficientBalance: "Not enough USDC.", OwnableUnauthorizedAccount: "Only the contract's owner wallet can do that.",
 };
 const REFUSED = "Your wallet app's own connection to Base refused this, so nothing was sent or paid. In the wallet, choose another Base node (network settings), or open this page in another wallet app, then try again.";

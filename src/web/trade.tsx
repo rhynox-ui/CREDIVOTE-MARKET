@@ -10,8 +10,8 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
   const [buying, setBuying] = useState(true), [text, setText] = useState(""), [busy, run] = useBusy(), [adult, setAdult] = useState(store.get("cv.18") === "1");
   const chain = useLoad(async () => {
     if (!real || !wallet || !m.chain) return null;
-    const [bal, wei, [sh]] = await Promise.all([usdcOf(config.chainId, wallet), ethOf(config.chainId, wallet), read<[bigint, bigint][]>(config.chainId, config.contract, "getShares", [wallet, [BigInt(m.chain.id)]])]);
-    return {bal: Number(bal), low: wei < LOW_ETH, yes: Number(sh![0]), no: Number(sh![1])};
+    const [away, bal, wei, [sh]] = await Promise.all([read<bigint>(config.chainId, config.contract, "missing").catch(() => 0n), usdcOf(config.chainId, wallet), ethOf(config.chainId, wallet), read<[bigint, bigint][]>(config.chainId, config.contract, "getShares", [wallet, [BigInt(m.chain.id)]])]);
+    return {away: away > 0n, bal: Number(bal), low: wei < LOW_ETH, yes: Number(sh![0]), no: Number(sh![1])};
   }, [real, wallet, m.id, config.contract], 20_000);
   useEffect(() => setText(""), [m.id, buying, mode]);
   if (!isOpen(e)) return null;
@@ -25,7 +25,7 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
   const pool = real ? {yes: BigInt(m.chain!.yes), no: BigInt(m.chain!.no), rate: m.chain!.rate} : {yes: BigInt(m.yes), no: BigInt(m.no), rate: 0};
   const f = (buying ? buy : sell)(pool, side, BigInt(amount)), get = Number(buying ? f.shares : f.amount);
   const avg = buying ? amount / get : (get + Number(f.fee)) / amount, p = real ? m.cp! : m.p, now = side ? p : 1 - p;
-  const min = Math.floor(get * 0.98), signedIn = real ? !!wallet : !!me, halt = e.paused || config.paused, stopped = halt && buying;
+  const min = Math.floor(get * 0.98), signedIn = real ? !!wallet : !!me, halt = e.paused || config.paused, away = real && !!chain.d?.away, stopped = away || (halt && buying);
   const go = () => run("Sending…", async (step) => {
     if (real) {
       store.set("cv.18", "1");
@@ -36,7 +36,8 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
     toast(buying ? "Done. Your shares are in Portfolio." : "Sold."); setText(""); after();
   });
   return <aside className="ticket">
-    {halt && <p className="warn">Buying is paused {config.paused ? "on all questions" : "on this question"} for a moment. You can still sell.</p>}
+    {away && <p className="warn"><b>USDC trading is stopped.</b> The money was moved to safety in an emergency. Buying, selling and collecting open again when it is back. Your shares stay in your wallet.</p>}
+    {halt && !away && <p className="warn">Buying is paused {config.paused ? "on all questions" : "on this question"} for a moment. You can still sell.</p>}
     {e.multi && <p className="who">{m.label}</p>}
     <div className="tabs">{[true, false].map((b) => <button key={String(b)} className={buying === b ? "on" : ""} onClick={() => setBuying(b)}>{b ? "Buy" : "Sell"}</button>)}</div>
     <div className="pair"><button className={`btn yes ${side ? "on" : ""}`} aria-pressed={side} onClick={() => setSide(true)}>Yes {pct(p)}</button><button className={`btn no ${side ? "" : "on"}`} aria-pressed={!side} onClick={() => setSide(false)}>No {pct(1 - p)}</button></div>

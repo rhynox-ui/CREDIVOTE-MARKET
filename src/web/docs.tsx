@@ -110,7 +110,7 @@ const Results = () => <><p className="lead-p">What happens between the last trad
 function Usdc() {
   const {config} = useApp();
   return <>{!config.real && <p className="warn">USDC trading is not open yet. This page describes how it will work, so you can check it beforehand. Never send USDC to an address that claims to be ours.</p>}
-    <p className="lead-p">USDC is a digital dollar: 1 USDC is meant to be worth 1 US dollar. You trade it from your own wallet on Base, a low-cost network built on Ethereum. We never hold it.</p>
+    <p className="lead-p">USDC is a digital dollar: 1 USDC is meant to be worth 1 US dollar. You trade it from your own wallet on Base, a low-cost network built on Ethereum. While it backs your shares it sits in our contract, and the owner can move it in an emergency. See <Link to="/docs/safety">Safety</Link>.</p>
     <H>What you need</H>
     <ul><li>A wallet that works with Base: MetaMask, Base app, Trust Wallet, OKX Wallet, Phantom and others.</li><li>USDC <b>on the Base network</b>.</li><li>A little ETH on Base for network fees. A trade normally costs a few cents or less.</li></ul>
     <p>Buy both in a wallet or exchange you already trust, then withdraw to your own address and choose Base as the network. Send a small amount first. USDC sent on the wrong network may not be recoverable, and we can't get it back for you.</p>
@@ -120,9 +120,9 @@ function Usdc() {
     <H>Selling and collecting</H>
     <p>Both take one confirmation and no permission. Your wallet sends the shares to the market contract, and the contract pays USDC back in the same transaction. If anything is wrong, such as a price that has moved too far, the whole transaction is undone and you still have your shares.</p>
     <H>Limits</H>
-    <p>Each question has a maximum amount of USDC it can hold, shown to staff and written in the contract. When it is full, buying stops until someone sells. In an emergency the owner can pause buying, on one question or on all of them. Selling and collecting can't be paused.</p>
+    <p>Each question has a maximum amount of USDC it can hold, shown to staff and written in the contract. When it is full, buying stops until someone sells. In an emergency the owner can pause buying, on one question or on all of them, and you can still sell and collect. In a serious one, such as a hack, the owner can also move all USDC to another wallet. Then nobody can buy, sell or collect until all of it is back.</p>
     <H>If this website disappears</H>
-    <p>Your shares and the USDC behind them are not on our website. When a result is final, anyone can call <code>settle</code> on the market contract, and then you call <code>redeemPositions</code> on the vault with your own wallet. <Link to="/docs/contracts">Smart contracts</Link> has the exact calls.</p>
+    <p>Your shares are in your wallet and the USDC behind them is in the contract, not on our website. When a result is final, anyone can call <code>settle</code> on the market contract, and then you call <code>redeemPositions</code> on the vault and <code>cash</code> on the market with your own wallet. <Link to="/docs/contracts">Smart contracts</Link> has the exact calls.</p>
     <H>Countries</H><p>USDC trading is not offered everywhere. If it isn't available where you are, the ticket says so and you can use free points. You are responsible for knowing the law and any tax that applies to you.</p></>;
 }
 
@@ -158,7 +158,7 @@ const Safety = () => <><p className="lead-p">Two kinds of risk: losing a trade, 
   <H>Before you use real money</H>
   <ul><li>You can lose everything you put into a question. Most questions end with one side at zero.</li><li>Use only money you could lose without it hurting. Never rent, school fees or a loan.</li><li>A 90% chance still fails one time in ten.</li><li>If you are trading to win back a loss, stop for the day.</li></ul>
   <H>What could go wrong with the system</H>
-  <ul><li><b>Our contract could have a mistake.</b> The vault that holds the money is the audited Gnosis contract. Our own part, which runs prices and results, has automatic tests but no outside audit yet.</li><li><b>The result could be wrong.</b> One person, the owner, decides it. You have 24 hours to object. See <Link to="/docs/results">Results</Link>.</li><li><b>USDC could lose its value or be frozen.</b> It is issued by Circle, which can block addresses.</li><li><b>The law could change.</b> Rules for prediction markets are not settled in many countries, Nigeria included.</li></ul>
+  <ul><li><b>Our contract could have a mistake.</b> The vault that issues the shares is the audited Gnosis contract. Our own part, which holds the USDC and runs prices and results, has automatic tests but no outside audit yet.</li><li><b>The owner can move the USDC.</b> This is for emergencies, so the money can be saved from a hack. It also means you trust the owner: they can send all of it, yours included, to any wallet they choose, and the contract can't force them to bring it back. Every such move is public on Basescan.</li><li><b>The result could be wrong.</b> One person, the owner, decides it. You have 24 hours to object. See <Link to="/docs/results">Results</Link>.</li><li><b>USDC could lose its value or be frozen.</b> It is issued by Circle, which can block addresses.</li><li><b>The law could change.</b> Rules for prediction markets are not settled in many countries, Nigeria included.</li></ul>
   <H>How to spot a thief</H>
   <ul><li>We never ask for your recovery phrase or private key. No real service does.</li><li>We never message you first, and we have no "support agent" who needs you to verify your wallet.</li><li>We never ask you to send crypto to receive a prize or unlock an account.</li><li>Our only website is <b>credivote.xyz</b> and our only X account is <Out to="https://x.com/Creditvote">@Creditvote</Out>.</li></ul>
   <H>Check what you sign</H>
@@ -168,11 +168,11 @@ const Safety = () => <><p className="lead-p">Two kinds of risk: losing a trade, 
 
 function Contracts() {
   const {config} = useApp();
-  return <><p className="lead-p">For developers, and for anyone who wants to check our claims. Two contracts do everything on the USDC side.</p>
-    <Table head={["Contract", "Job"]} rows={[["ConditionalTokens (vault)", <>Holds all USDC and issues the shares. Published by <Out to="https://github.com/gnosis/conditional-tokens-contracts">Gnosis</Out>, also used by Polymarket, deployed unchanged.</>], ["CredivoteMarket", "Prices, approvers, results and fees. Written by us."]]} />
-    <p>{config.contract ? <>CredivoteMarket on {NETWORK}: <Out to={`${SCAN}/address/${config.contract}`}><code>{config.contract}</code></Out>. Its <code>vault()</code> function gives the vault's address.</> : "They are not deployed yet. The addresses will appear here."} The source code of our own part is not published.</p>
+  return <><p className="lead-p">For developers, and for anyone who wants to check our claims. Three contracts do everything on the USDC side.</p>
+    <Table head={["Contract", "Job"]} rows={[["ConditionalTokens (vault)", <>Issues the shares. Published by <Out to="https://github.com/gnosis/conditional-tokens-contracts">Gnosis</Out>, also used by Polymarket, deployed unchanged.</>], ["CredivoteMarket", "Holds the USDC. Runs prices, results and fees. Written by us."], ["CredivoteDollar", "Stands for USDC inside the vault. One is made for each USDC that backs shares, and destroyed when it is paid out."]]} />
+    <p>{config.contract ? <>CredivoteMarket on {NETWORK}: <Out to={`${SCAN}/address/${config.contract}`}><code>{config.contract}</code></Out>. Its <code>vault()</code> and <code>dollar()</code> functions give the addresses of the others.</> : "They are not deployed yet. The addresses will appear here."} The source code of our own part is not published.</p>
     <H>Where the money is</H>
-    <p>One USDC in the vault makes one Yes and one No. That is the only way shares come into being, so every pair is backed in full at all times. The pool is funded by whoever opens the question, and that seed is at risk like any trader's money.</p>
+    <p>The USDC is in CredivoteMarket. Each USDC behind shares makes one Yes and one No, and that is the only way shares come into being. <code>missing()</code> tells you how much is away because of an emergency withdrawal: 0 means every share is backed in full. The pool is funded by whoever opens the question, and that seed is at risk like any trader's money.</p>
     <H>Calls</H>
     <Table head={["To do this", "Call"]} rows={[
       ["Get a price", <code>quoteBuy(id, yes, amount)</code>], ["", <code>quoteSell(id, yes, shares)</code>],
@@ -185,17 +185,18 @@ function Contracts() {
     <H>Collect without our website</H>
     <ol><li>Call <code>settle([id])</code> on CredivoteMarket. Anyone can, once the result is final.</li><li>Read <code>conditionId</code> from <code>getMarkets([id])</code>.</li><li>Call this on the vault from the wallet that holds the shares:</li></ol>
     <Code>{`redeemPositions(
-  usdc,          // market.usdc()
+  dollar,        // market.dollar()
   0x00…00,       // 32 zero bytes
   conditionId,
   [1, 2]         // both sides; the losing one pays 0
 )`}</Code>
+    <p>You receive Credivote Dollars. Call <code>cash(amount)</code> on CredivoteMarket to swap them for the same amount of USDC. This works unless an emergency withdrawal is out.</p>
     <H>What the owner can do</H>
-    <Table head={["Can", "Can't"]} rows={[["List who may open questions", "Take USDC or shares from users or the vault"], ["Decide results, and choose who else may (48-hour wait)", "Pay out before the 24 hours to object are over"], ["Pause buying, on one question or all", "Pause selling or collecting"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Choose where fees are sent", "Upgrade or replace the contract's code"]]} />
+    <Table head={["Can", "Can't"]} rows={[["Move all USDC, users' money included, to any wallet in an emergency (emergencyWithdraw). Everyone's payments stop until it is back", "Take shares out of anyone's wallet"], ["List who may open questions", "Pay some people while money is missing: it is all or nobody"], ["Decide results, and choose who else may (48-hour wait)", "Pay out before the 24 hours to object are over"], ["Pause buying, on one question or all", "Pause selling or collecting, except by an emergency withdrawal"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Withdraw fees to any wallet", "Upgrade or replace the contract's code"]]} />
     <H>Fixed numbers</H>
     <Table head={["Rule", "Value"]} rows={[["Approvers who must agree", <code>approvals()</code>], ["Time to object", "24 hours"], ["Wait for a new approver", "48 hours"], ["Anyone can void after", "30 days without a result"], ["Highest fee rate", "10%"]]} />
     <H>Audits</H>
-    <p>The vault code was reviewed by <Out to="https://www.chainsecurity.com/security-audit/polymarket-conditional-tokens">ChainSecurity</Out> for Polymarket. We test CredivoteMarket ourselves, including random trading checked to the last unit. It has had no outside audit, and its source is not public, so you are trusting us on that part.</p></>;
+    <p>The vault code was reviewed by <Out to="https://www.chainsecurity.com/security-audit/polymarket-conditional-tokens">ChainSecurity</Out> for Polymarket. We test CredivoteMarket ourselves, including random trading checked to the last unit. It has had no outside audit, and its source is not public, and the owner can move the money, so you are trusting us on that part.</p></>;
 }
 
 const FAQ: [string, ReactNode][] = [

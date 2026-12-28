@@ -5,7 +5,7 @@ A prediction market for Nigeria's 2027 elections. People trade Yes and No shares
 - **Home page words**: staff change the banners and countdown in Staff, Home page.
 
 - **Free points**: no money value. Sign in with a wallet, or join with only a name.
-- **USDC on Base**: the money sits in [Gnosis Conditional Tokens](https://github.com/gnosis/conditional-tokens-contracts), the audited vault Polymarket also uses, unchanged. Hidden until the owner turns it on.
+- **USDC on Base**: shares are issued by [Gnosis Conditional Tokens](https://github.com/gnosis/conditional-tokens-contracts), the audited vault Polymarket also uses, unchanged. The USDC is held by `CredivoteMarket`. Hidden until the owner turns it on.
 - **Questions are not public to create**: only wallets the owner lists.
 - **States**: one presidential question for each state and the FCT, opened together from Staff, Create.
 - **News**: headlines and links from Nigerian publishers and crypto news sites, with pictures, tied to the questions they affect.
@@ -29,11 +29,11 @@ USDC: the owner decides on the contract (or several approvers, `approvals()`), t
 
 ## How the USDC side is built
 
-`ConditionalTokens` (vault) holds every USDC and issues the Yes and No shares to people's own wallets. `CredivoteMarket` is the trading pool, the approvers and the fees.
+`ConditionalTokens` (vault) issues the Yes and No shares to people's own wallets. `CredivoteMarket` holds the USDC and runs the trading pool, the results and the fees. `CredivoteDollar` stands for that USDC inside the vault, one for one.
 
 - Buy: `buy()` after approving the exact USDC amount.
 - Sell: send the shares to `CredivoteMarket`; it pays USDC back in the same transaction.
-- Collect: send finished shares the same way, or call `settle()` and then `redeemPositions()` on the vault, without our site.
+- Collect: send finished shares the same way, or call `settle()` and then `redeemPositions()` on the vault and `cash()` on the market, without our site.
 
 Owner deploys both from Staff, Dev (two confirmations).
 
@@ -43,14 +43,17 @@ Owner deploys both from Staff, Dev (two confirmations).
 
 ## Deployed on Base
 
+This is the first version, without the emergency withdrawal. It is being replaced and never held any money.
+
 - CredivoteMarket: [`0x51b453184d654c2e0f2fef9a89c7b8727862d3f1`](https://basescan.org/address/0x51b453184d654c2e0f2fef9a89c7b8727862d3f1)
 - Vault (Gnosis Conditional Tokens): [`0xFbDfa3C18dFae528CB0e4A91705310B864D41298`](https://basescan.org/address/0xFbDfa3C18dFae528CB0e4A91705310B864D41298)
 
 ## What the owner can and can't do on the contract
 
-Can: decide results, list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, choose the fee wallet, and send back tokens that reached the market contract by mistake.
-Can't: take users' money, change a question's rules or closing time later.
-The owner decides results alone unless more approvers are required, so users trust the owner to be honest.
+Can: decide results, list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, withdraw fees to any wallet, and send back tokens that reached the market contract by mistake.
+**In an emergency: move all USDC, users' money included, to any wallet (`emergencyWithdraw`).** Buying, selling and every payment stop until all of it is back in the contract.
+Can't: take shares from a wallet, change a question's rules or closing time later.
+The owner decides results alone unless more approvers are required, and can move the money, so users trust the owner to be honest.
 
 **The vault has been audited by others. `CredivoteMarket` has tests but no outside audit. Get one, and legal advice, before real money.**
 
