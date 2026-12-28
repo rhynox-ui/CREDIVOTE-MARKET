@@ -42,6 +42,8 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
 
 const NEWS = "n.id, n.title, n.url, n.source, n.at, n.category, n.pinned, n.hidden, n.event_id eventId, n.image";
 /** The public only sees stories that have their picture. */
+/** The newest of each subject, so no single one fills the page. */
+const mixed = (each: number) => `n.id IN (SELECT id FROM (SELECT n.id, ROW_NUMBER() OVER (PARTITION BY n.category ORDER BY n.pinned DESC, n.at DESC) place FROM news n WHERE ${SEEN}) WHERE place<=${each})`;
 const SEEN = "n.hidden=0 AND (n.image<>'' OR n.pinned=1)";
 const news = async (db: D1Database, where: string, limit: number, ...args: (number | string)[]) =>
   (await db.prepare(`SELECT ${NEWS} FROM news n WHERE ${where} ORDER BY n.pinned DESC, n.at DESC LIMIT ${limit}`).bind(...args).all<NewsView>()).results.map((n) => ({...n, pinned: !!n.pinned, hidden: !!n.hidden}));
@@ -68,7 +70,7 @@ let front: {db: D1Database; at: number; v: object} | null = null;
 async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
-  const v = {front: staff.frontOf((await settings(db)).front), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, SEEN, 12)};
+  const v = {front: staff.frontOf((await settings(db)).front), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, mixed(3), 12)};
   front = {db, at: Date.now(), v};
   return v;
 }
@@ -91,7 +93,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
 
   switch (`${req.method} ${path}`) {
     case "GET home": return {config: await config(db, req.cf?.country), ...await home(db)};
-    case "GET news": return {news: await news(db, SEEN, 80)};
+    case "GET news": return {news: await news(db, mixed(40), 200)};
     case "GET leaders": return {leaders: await points.leaders(db, url.searchParams.get("period") ?? "", url.searchParams.get("by") ?? "")};
     case "GET activity": return {trades: await points.activity(db)};
     // Every question the person holds or held, even when it is too old for the home page.

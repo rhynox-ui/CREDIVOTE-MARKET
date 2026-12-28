@@ -8,7 +8,7 @@ Nigeria's prediction market. People trade Yes and No shares on football, the nai
 - **USDC on Base**: the money sits in [Gnosis Conditional Tokens](https://github.com/gnosis/conditional-tokens-contracts), the audited vault Polymarket also uses, unchanged. Hidden until the owner turns it on.
 - **Questions are not public to create**: only wallets the owner lists.
 - **States**: one presidential question for each state and the FCT, opened together from Staff, Create.
-- **News**: headlines and links from Nigerian publishers, with pictures, tied to the questions they affect.
+- **News**: headlines and links from Nigerian publishers and crypto news sites, with pictures, tied to the questions they affect.
 - **Guide**: `/docs`, ten pages written in `src/web/docs.tsx`. Its examples use the trading maths itself.
 - **People**: comments, top holders, activity, profiles, leaderboards by day, week and month.
 

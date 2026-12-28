@@ -206,7 +206,7 @@ const FAQ: [string, ReactNode][] = [
   ["Can I turn points into money?", "No. Points can't be bought, sold, sent or cashed out. Anyone offering to do it is cheating you."],
   ["Can I pay with naira or a card?", "Not at the moment. USDC trading takes only USDC on Base."],
   ["Is there an app?", "No. Any app in a store with our name is not ours. You can add the website to your phone's home screen from the browser menu."],
-  ["A news story is wrong", "Headlines come from Nigerian publishers and open on their websites. We don't write them. Tell us on X if one is linked to the wrong question."],
+  ["A news story is wrong", "Headlines come from Nigerian publishers and crypto news sites, and open on their websites. We don't write them. Tell us on X if one is linked to the wrong question."],
   ["How do I delete my account?", "There is no button for it yet. Write to @Creditvote on X with your account name. Trades made on Base can't be deleted by anyone."]];
 const Help = () => <><p className="lead-p">Short answers to the things people run into. If yours isn't here, write to <Out to="https://x.com/Creditvote">@Creditvote on X</Out>. Never put your recovery phrase in a message.</p>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</>;
 

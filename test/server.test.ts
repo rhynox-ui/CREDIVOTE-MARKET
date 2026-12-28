@@ -6,7 +6,7 @@ import worker, {preview} from "../src/worker/index.ts";
 import {link, sync, type Read} from "../src/worker/chain.ts";
 import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
-import {classify, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
+import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
 import {settle, dayStart, saveDay} from "../src/worker/points.ts";
 import {CANDIDATES, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
@@ -409,4 +409,17 @@ test("the banner on the home page is written by staff, and only links inside the
   assert.equal((await x.call("staff/settings", {front: "{}"}, x.boss)).status, 400);
   await x.call("staff/front", {banners: [], count: null}, x.boss);
   assert.equal((await x.call("home")).front.banners[0].title, "Predict. Stake. Win.");
+});
+
+test("crypto news: every story of a crypto site counts, adverts don't, and it never crowds out the rest", async () => {
+  const x = await app(), at = (n: string) => FEEDS.findIndex((f) => f.name === n), item = (t: string, u: string) => `<item><title>${t}</title><link>${u}</link><enclosure url="https://p.ng/1.jpg" type="image/jpeg"/></item>`;
+  const feed = (xml: string) => (async () => new Response(`<rss>${xml}</rss>`)) as unknown as typeof fetch;
+  await readNews(x.db, at("Punch"), feed(item("INEC speaks", "https://punchng.com/a")));
+  await readNews(x.db, at("Cointelegraph"), feed(item("Ad", "https://cointelegraph.com/sponsored/x") + Array.from({length: 30}, (_, i) => item(`Solana story ${i}`, `https://cointelegraph.com/news/${i}`)).join("")));
+  const all = (await x.call("news")).news, home = (await x.call("home")).news, crypto = (l: any[]) => l.filter((n) => n.category === "Crypto").length;
+  assert.deepEqual([crypto(all), all.length, crypto(home), home.length], [15, 16, 3, 4]);
+  // The same story in the paper's main feed must not take it out of Crypto or delete it.
+  const same = item("Quidax gets its licence", "https://nairametrics.com/q");
+  await readNews(x.db, at("Nairametrics Crypto"), feed(same)); await readNews(x.db, at("Nairametrics"), feed(same));
+  assert.equal((await x.call("news")).news.find((n: any) => n.url.endsWith("/q")).category, "Crypto");
 });

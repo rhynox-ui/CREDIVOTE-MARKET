@@ -38,7 +38,7 @@ export function NewsPage() {
   const {events, mode} = useApp(), {d, err} = useLoad(() => api<{news: Parameters<typeof News>[0]["list"]}>("news"), [], 120_000), [cat, setCat] = useState("All"), [show, setShow] = useState(20);
   const moves = events.filter((e) => isOpen(e) && (mode === "points" || e.markets.some((m) => m.chain))).flatMap((e) => view(e, mode).ms.map((x) => ({...x, e}))).filter((x) => Math.abs(x.change) >= 0.01).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   const one = moves.filter((x, i) => moves.findIndex((y) => y.e.id === x.e.id) === i).slice(0, 6), list = d?.news.filter((n) => cat === "All" || n.category === cat) ?? [];
-  return <><h1>News</h1><p className="sub">Nigerian headlines, next to what people think will happen.</p>
+  return <><h1>News</h1><p className="sub">Nigerian headlines and crypto news, next to what people think will happen.</p>
     {one.length > 0 && <section><h2>Moving today</h2><ul className="moves">{one.map(({e, m, p, change}) => <li key={e.id}><Link to={`/q/${e.id}`}><span>{e.icon || "🗳️"} {e.title}{m.label && <small>{m.label}</small>}</span><b>{pct(p)}</b><Change v={change} /></Link></li>)}</ul></section>}
     <section><h2>Headlines</h2><nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES.filter((c) => c !== "Random")].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
       {err ? <p className="empty">{err}</p> : !d ? <p className="empty">Loading…</p> : list.length ? <><News lead list={list.slice(0, show)} />{list.length > show && <button className="btn line wide" onClick={() => setShow(show + 20)}>Show more</button>}</> : <p className="empty">No headlines here yet. New ones come in every few minutes.</p>}</section></>;

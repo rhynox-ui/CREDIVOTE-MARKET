@@ -2,7 +2,7 @@
 import {STATES, type Category} from "../shared/types.ts";
 import {now} from "./db.ts";
 
-export const FEEDS = [
+export const FEEDS: {name: string; host: string; url: string; about?: Category}[] = [
   {name: "Premium Times", host: "premiumtimesng.com", url: "https://www.premiumtimesng.com/feed"},
   {name: "Channels TV", host: "channelstv.com", url: "https://www.channelstv.com/feed/"},
   {name: "Nairametrics", host: "nairametrics.com", url: "https://nairametrics.com/feed/"},
@@ -10,6 +10,12 @@ export const FEEDS = [
   {name: "Vanguard", host: "vanguardngr.com", url: "https://www.vanguardngr.com/feed/"},
   {name: "Punch", host: "punchng.com", url: "https://punchng.com/feed/"},
   {name: "TheCable", host: "thecable.ng", url: "https://www.thecable.ng/feed/"},
+  // Everything in these is about crypto, whatever the headline says.
+  {name: "Nairametrics Crypto", host: "nairametrics.com", url: "https://nairametrics.com/category/cryptos/feed/", about: "Crypto"},
+  {name: "BitKE", host: "bitcoinke.io", url: "https://bitcoinke.io/feed/", about: "Crypto"},
+  {name: "Cointelegraph", host: "cointelegraph.com", url: "https://cointelegraph.com/rss", about: "Crypto"},
+  {name: "CoinDesk", host: "coindesk.com", url: "https://www.coindesk.com/arc/outboundfeeds/rss/", about: "Crypto"},
+  {name: "Decrypt", host: "decrypt.co", url: "https://decrypt.co/feed", about: "Crypto"},
 ];
 
 // Checked in this order, so "Obi's aide on a disputed bank account" is politics and not the economy.
@@ -70,6 +76,7 @@ export function parseFeed(xml: string, host: string, t: number) {
     try { url = new URL(pick("link")); } catch { continue; }
     // Only links to the publisher itself.
     if (!title || url.protocol !== "https:" || !(url.hostname === host || url.hostname.endsWith(`.${host}`))) continue;
+    if (/sponsored|press-?release|partner-content/i.test(url.pathname)) continue;
     for (const k of [...url.searchParams.keys()]) if (k.startsWith("utm_")) url.searchParams.delete(k);
     const at = Math.floor(Date.parse(pick("pubDate")) / 1000);
     out.push({title, url: url.href, at: at > 0 ? Math.min(at, t) : t, image: feedImage(item)});
@@ -88,9 +95,9 @@ async function readFeed(db: D1Database, turn: number, get: typeof fetch) {
   const agent = {accept: "application/rss+xml, application/xml, text/xml, text/html", "user-agent": "Mozilla/5.0 (compatible; CredivoteNews/1.0)"};
   const r = await get(f.url, {headers: agent, signal: AbortSignal.timeout(10_000)});
   if (!r.ok) throw new Error(`${f.name} ${r.status}`);
-  const items = parseFeed((await r.text()).slice(0, 1_500_000), f.host, t).filter((i) => i.at > t - 3 * 86400);
+  const items = parseFeed((await r.text()).slice(0, 1_500_000), f.host, t).filter((i) => i.at > t - 3 * 86400).slice(0, f.about ? 15 : 40);
   const {results: events} = await db.prepare("SELECT id, keywords FROM events WHERE hidden=0 AND done=0 AND keywords<>''").all<{id: number; keywords: string}>();
-  const good = items.map((i) => ({...i, event: match(i.title, events), category: classify(i.title)})), keep = good.filter((i) => i.event || i.category);
+  const good = items.map((i) => ({...i, event: match(i.title, events), category: f.about ?? classify(i.title)})), keep = good.filter((i) => i.event || i.category);
   // Feeds without pictures: ask the stories' own pages, newest first, a few at a time. A story stays out of sight until it has one.
   const {results: old} = await db.prepare("SELECT url, image FROM news WHERE source=? AND at>? ORDER BY at DESC").bind(f.name, t - 3 * 86400).all<{url: string; image: string}>();
   const have = new Set(old.filter((x) => x.image).map((x) => x.url)), here = new Set(keep.map((i) => i.url));
@@ -103,10 +110,10 @@ async function readFeed(db: D1Database, turn: number, get: typeof fetch) {
       if (i.image && !here.has(i.url)) late.push(i);
     } catch { /* it is asked again next time */ }
   }));
-  const rows = keep.map((i) => db.prepare("INSERT INTO news(url,title,source,category,at,event_id,image) VALUES(?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET category=excluded.category, image=CASE WHEN excluded.image<>'' THEN excluded.image ELSE news.image END").bind(i.url, i.title, f.name, i.category ?? "Politics", i.at, i.event, i.image));
+  const rows = keep.map((i) => db.prepare("INSERT INTO news(url,title,source,category,at,event_id,image) VALUES(?,?,?,?,?,?,?) ON CONFLICT(url) DO UPDATE SET category=CASE WHEN news.source=excluded.source THEN excluded.category ELSE news.category END, image=CASE WHEN excluded.image<>'' THEN excluded.image ELSE news.image END").bind(i.url, i.title, f.name, i.category ?? "Politics", i.at, i.event, i.image));
   rows.push(...late.map((i) => db.prepare("UPDATE news SET image=? WHERE url=?").bind(i.image, i.url)));
   // Stories let in earlier that don't belong, unless staff chose to keep them.
-  rows.push(...good.filter((i) => !i.event && !i.category).map((i) => db.prepare("DELETE FROM news WHERE url=? AND pinned=0 AND event_id IS NULL").bind(i.url)));
+  rows.push(...good.filter((i) => !i.event && !i.category).map((i) => db.prepare("DELETE FROM news WHERE url=? AND source=? AND pinned=0 AND event_id IS NULL").bind(i.url, f.name)));
   rows.push(db.prepare("DELETE FROM news WHERE at<? AND pinned=0").bind(t - 30 * 86400));
   await db.batch(rows);
   return keep.length;
