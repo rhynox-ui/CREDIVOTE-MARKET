@@ -2,16 +2,16 @@ import {useEffect, useState} from "react";
 import {buy, sell} from "../shared/math.ts";
 import type {EventView, MarketView} from "../shared/types.ts";
 import {api, pct, store, type Me} from "./api.ts";
-import {isOpen, money, useApp, useBusy, useLoad} from "./ui.tsx";
-import {buyUsdc, read, sellUsdc, usdcOf} from "./wallet.ts";
+import {isOpen, Link, LOW_ETH, money, signLabel, useApp, useBusy, useLoad} from "./ui.tsx";
+import {buyUsdc, ethOf, read, sellUsdc, usdcOf} from "./wallet.ts";
 
 export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView; side: boolean; setSide: (y: boolean) => void; after: () => void}) {
   const {config, me, setMe, mode, ask, wallet, toast} = useApp(), real = mode === "usdc";
   const [buying, setBuying] = useState(true), [text, setText] = useState(""), [busy, run] = useBusy(), [adult, setAdult] = useState(store.get("cv.18") === "1");
   const chain = useLoad(async () => {
     if (!real || !wallet || !m.chain) return null;
-    const [bal, [sh]] = await Promise.all([usdcOf(config.chainId, wallet), read<[bigint, bigint][]>(config.chainId, config.contract, "getShares", [wallet, [BigInt(m.chain.id)]])]);
-    return {bal: Number(bal), yes: Number(sh![0]), no: Number(sh![1])};
+    const [bal, wei, [sh]] = await Promise.all([usdcOf(config.chainId, wallet), ethOf(config.chainId, wallet), read<[bigint, bigint][]>(config.chainId, config.contract, "getShares", [wallet, [BigInt(m.chain.id)]])]);
+    return {bal: Number(bal), low: wei < LOW_ETH, yes: Number(sh![0]), no: Number(sh![1])};
   }, [real, wallet, m.id, config.contract], 20_000);
   useEffect(() => setText(""), [m.id, buying, mode]);
   if (!isOpen(e)) return null;
@@ -49,8 +49,9 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
       {avg > now * 1.1 && buying && <p className="warn">Your trade is big for this question and moves the price. A smaller one gets a better price.</p>}
     </>}
     {real && buying && signedIn && <label className="tick"><input type="checkbox" checked={adult} onChange={(x) => setAdult(x.target.checked)} />I am 18 or older and I understand I can lose this money.</label>}
-    {!signedIn ? <button className="btn main wide" onClick={() => ask("wallet")}>{real ? "Connect wallet" : "Connect wallet to trade"}</button>
+    {!signedIn ? <button className="btn main wide" onClick={() => ask("wallet")}>{real ? signLabel(config) : `${signLabel(config)} to trade`}</button>
       : <button className="btn main wide" disabled={!!busy || !get || amount > most || (config.paused && !real) || (real && buying && !adult)} onClick={go}>{busy || (amount > most ? (buying ? "Not enough" : "Not that many shares") : `${buying ? "Buy" : "Sell"} ${side ? "Yes" : "No"}`)}</button>}
+    {real && signedIn && chain.d && (amount > most && buying || chain.d.low) && <Link to="/wallet" className="btn line wide">{amount > most && buying ? "Add USDC" : "Add a little ETH for the network fee"}</Link>}
     {!signedIn && !real && <button className="btn soft wide" onClick={() => ask("join")}>Or join free with {config.start.toLocaleString("en")} points</button>}
     <p className="mute">{real ? config.chainId === 8453 ? "Real USDC on Base. Only use what you can afford to lose." : "Test USDC on the Base test network. It is not real money." : "Free points. They have no money value and can't be cashed out."}</p>
   </aside>;

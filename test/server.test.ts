@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {keccak256, toBytes} from "viem";
 import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
-import worker, {preview} from "../src/worker/index.ts";
+import site, {preview} from "../src/worker/index.ts";
+const worker = {fetch: (req: never, env: Parameters<typeof site.fetch>[1]) => site.fetch(req, env, {waitUntil: () => {}} as never)};
 import {link, sync, type Read} from "../src/worker/chain.ts";
 import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
@@ -164,6 +165,16 @@ test("settings: wrong values refused, USDC needs a contract, fee never above 10%
   assert.equal((await x.call("staff/settings", {"fee.Politics": "300", paused: "1"}, x.boss)).status, 200);
   assert.equal((await x.call("home")).config.paused, true);
   assert.equal((await x.call("staff/stats", null, x.boss)).settings["fee.Politics"], "300");
+});
+test("Google and email sign-in: off until the owner adds a project id, and nothing else fits in that field", async () => {
+  const x = await app(), id = "1a2b3c4d-0000-4000-8000-abcdefabcdef";
+  assert.equal((await x.call("home")).config.signin, "");
+  for (const v of ["abc", `${id}x`, "https://x.test", "organizations/1/apiKeys/2"]) assert.equal((await x.call("staff/settings", {signin: v}, x.boss)).status, 400, v);
+  assert.equal((await x.call("staff/settings", {signin: id}, {})).status, 401);
+  assert.equal((await x.call("staff/settings", {signin: id}, x.boss)).status, 200);
+  assert.equal((await x.call("home")).config.signin, id);
+  await x.call("staff/settings", {signin: ""}, x.boss);
+  assert.equal((await x.call("home")).config.signin, "");
 });
 
 test("USDC: only the same question can be joined, and the result on Base pays the points side too", async () => {
@@ -423,4 +434,43 @@ test("crypto news: every story of a crypto site counts, adverts don't, and it ne
   const same = item("Quidax gets its licence", "https://nairametrics.com/q");
   await readNews(x.db, at("Nairametrics Crypto"), feed(same)); await readNews(x.db, at("Nairametrics"), feed(same));
   assert.equal((await x.call("news")).news.find((n: any) => n.url.endsWith("/q")).category, "Crypto");
+});
+
+test("the page brings its own content, safely, and still opens when the database is down", async () => {
+  const x = await app(), page = '<!doctype html><title>Credivote Market</title><meta name="description" content="x"><!--share--><body><div id="root"></div></body></html>';
+  await x.open({title: "Will </script><b>it</b> rain in Abuja tomorrow?"});
+  const env = {...x.env, ASSETS: {fetch: async () => new Response(page, {headers: {"content-type": "text/html"}})}} as never;
+  const get = async (e: never) => (await worker.fetch(Object.assign(new Request("https://x.test/"), {cf: {country: "US"}}) as never, e)).text();
+  const out = await get(env), json = /<script id="home" type="application\/json">(.*?)<\/script>/s.exec(out)![1]!;
+  assert.match(out, /<\/script><\/body><\/html>$/);
+  const d = JSON.parse(json);
+  assert.equal(d.config.blocked, true);
+  assert.equal(d.events.length, 1);
+  assert.ok(!json.includes("<"));
+  assert.deepEqual(Object.keys(d).sort(), Object.keys(await x.call("home")).filter((k) => k !== "status").sort());
+  const broken = {...(env as object), DB: {prepare: () => { throw new Error("down"); }, batch: async () => { throw new Error("down"); }}} as never;
+  assert.match(await get(broken), /id="root"><\/div><\/body>/);
+});
+test("tables are made once, and a newer version of the site adds what is missing", async () => {
+  const x = await app(), {ensureTables} = await import("../src/worker/db.ts"), again = {...x.db, batch: () => { throw new Error("made twice"); }} as never;
+  await ensureTables(again);
+  await x.db.prepare("UPDATE settings SET v='old' WHERE k='made'").run();
+  await assert.rejects(async () => ensureTables({...x.db, batch: async () => { throw new Error("made twice"); }} as never), /made twice/);
+});
+
+test("staff can post as many questions as they like without points, but never the same one twice", async () => {
+  const x = await app();
+  assert.equal((await x.open({title: "Will the naira be below ₦1,400 on 3 January 2027?"})).status, 200);
+  for (const title of ["will the Naira be below N1400 on 3 January 2027", "Will the naira be  below ₦1,400, on 3 January 2027 ?"]) {
+    const r = await x.open({title}); assert.equal(r.status, title.includes("N1400") ? 409 : 400, title);
+  }
+  assert.equal((await x.open({title: "Will the naira be below ₦1,500 on 3 January 2027?"})).status, 200);
+  assert.equal((await x.open({title: "Will the naira be below ₦1,400 on 4 January 2027?"})).status, 200);
+  assert.equal((await x.open({title: "Will Arsenal beat Chelsea on 3 January 2027?"})).status, 200);
+  assert.equal((await x.open({title: "Will Chelsea beat Arsenal on 3 January 2027?"})).status, 409);
+  assert.equal((await x.open({title: "Will Chelsea beat Arsenal on 3 January 2027?", sure: true})).status, 200);
+  assert.equal((await x.open({title: "WILL CHELSEA BEAT ARSENAL on 3 January 2027?", sure: true})).status, 400);
+  const both = await Promise.all([1, 2].map(() => x.open({title: "Will Burna Boy release an album before March 2027?"})));
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 400]);
+  for (let i = 0; i < 40; i++) assert.equal((await x.open({title: `Will question number ${i} be answered with Yes?`})).status, 200);
 });

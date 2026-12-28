@@ -1,16 +1,18 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useState, type ReactNode} from "react";
 import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
+import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
-import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
-import {chainName, deploy, openOnBase, read, scan, usdcOf, write} from "./wallet.ts";
+import {isOpen, Link, RESULT, signLabel, useApp, useBusy, useLoad} from "./ui.tsx";
+import {deploy, openOnBase, read, usdcOf, write} from "./chain.ts";
+import {chainName, scan} from "./wallet.ts";
 
 export default function Staff() {
-  const {me, ask} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
+  const {me, ask, config} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
   if (!desk.d) return <><h1>Staff</h1><p className="sub">Only for wallets the owner has added.</p>
     {me?.wallet && !me.staff ? <p className="note">{short(me.wallet)} is not on the staff list. Ask the owner to add it, or connect the right wallet.</p> : null}
-    <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>
+    <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : signLabel(config)}</button>
     <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
   const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
   const tabs = [s.creator && ["create", "Create"], s.creator && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
@@ -38,19 +40,32 @@ const TEMPLATES: [string, Form][] = [
 ];
 const governor = (state: string): Form => ({title: `Which party will win the 2027 ${state} governorship election?`, icon: "🏛️", category: "Politics", answers: "APC\nADC\nPDP\nNDC\nAnother party", rules: `The winner is the party of the candidate INEC officially declares and returns as Governor of ${state} State in the 2027 election. If there is a rerun or run-off, the final declaration counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local("2027-02-06T07:00:00Z"), keywords: `${state} governor, ${state} governorship, ${state} guber`});
 
+/** Asks once more when the server finds a very similar question. */
+async function publish(body: object) {
+  try { await api("staff/create", body); } catch (e) {
+    if ((e as {status?: number}).status !== 409) throw e;
+    if (!confirm(`${(e as Error).message}\n\nIs yours a different question? Press OK to post it anyway.`)) throw new Error("Not posted.");
+    await api("staff/create", {...body, sure: true});
+  }
+}
+/** Says so while typing, before the rest of the form is filled in. */
+function Twin({d, title}: {d: Desk; title: string}) {
+  const live = d.events.filter((e) => !e.done && !e.hidden), same = live.find((e) => alike(e.title, title) === "same"), near = same ?? live.find((e) => alike(e.title, title) === "near");
+  return near ? <p className="warn">{same ? "Already posted: " : "Looks like one already posted: "}<Link to={`/q/${near.id}`}>{near.title}</Link></p> : null;
+}
 function Create({d, load, next}: P & {next: () => void}) {
   const {toast, reload} = useApp(), [f, setF] = useState(EMPTY), [busy, run] = useBusy();
   const set = (k: keyof Form) => (e: {target: {value: string}}) => setF({...f, [k]: e.target.value});
   const gaps = Object.values(f).some((v) => /\[[^\]]*\]/.test(v)), answers = f.answers.split("\n").map((x) => x.trim()).filter(Boolean);
   const missing = STATES.filter((x) => !d.events.some((e) => e.state === x)), example = stateQuestion("Lagos");
   return <>{missing.length > 0 && VOTING * 1000 > Date.now() && <div className="note"><b>State map: {missing.length === 37 ? "open all 37 questions" : `${missing.length} missing`}</b>
-    <p>One question for each state and the FCT: which candidate gets the most votes there. They open with free points and close on voting day at 8am.</p>
+    <p>One question for each state and the FCT: which candidate gets the most votes there. They close on voting day at 8am.</p>
     <details><summary>Read the rules they will have</summary><p><b>{example.title}</b></p><p>{example.rules}</p><p>Answers: {[...CANDIDATES, "Another candidate"].join(", ")}</p></details>
     <button className="btn main" disabled={!!busy} onClick={() => confirm(`Open ${missing.length} state questions? Their rules can't be changed later.`) && run("Opening…", async () => { const {made} = await api<{made: number}>("staff/states", {}); toast(`${made} state questions are open.`); await Promise.all([load(), reload()]); })}>{busy || "Open the state questions"}</button></div>}
-  <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => { await api("staff/create", {...f, answers, closesAt: Math.floor(new Date(f.closes).getTime() / 1000)}); toast("The question is live with free points."); setF(EMPTY); await Promise.all([load(), reload()]); next(); }); }}>
+  <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => { await publish({...f, answers, closesAt: Math.floor(new Date(f.closes).getTime() / 1000)}); toast("The question is live."); setF(EMPTY); await Promise.all([load(), reload()]); next(); }); }}>
     <p>Start from a ready question, or write your own.</p>
     <div className="chips">{TEMPLATES.map(([n, t]) => <button type="button" key={n} onClick={() => setF(t)}>{n}</button>)}<select value="" aria-label="Governor question" onChange={(e) => e.target.value && setF(governor(e.target.value))}><option value="">🏛️ Governor 2027…</option>{GOVERNORS.map((s) => <option key={s}>{s}</option>)}</select></div>
-    <label>Question<input value={f.title} onChange={set("title")} maxLength={140} required /></label>
+    <label>Question<input value={f.title} onChange={set("title")} maxLength={140} required /></label><Twin d={d} title={f.title} />
     <div className="two"><label>Subject<select value={f.category} onChange={set("category")}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label></div>
     <label>Answers, one per line<small>Leave empty for a Yes or No question. Always add "Another…" so every result is covered.</small><textarea rows={5} value={f.answers} onChange={set("answers")} /></label>
     <label>Rules<small>Say exactly what makes it Yes, and what happens if it is cancelled. They can't be changed later.</small><textarea rows={6} value={f.rules} onChange={set("rules")} minLength={40} required /></label>
@@ -58,8 +73,8 @@ function Create({d, load, next}: P & {next: () => void}) {
     <label>Trading closes (your local time)<small>Close before the result can be known, so nobody trades on it early.</small><input type="datetime-local" value={f.closes} onChange={set("closes")} required /></label>
     <label>News words<small>Headlines with these words are shown under the question. Separate with commas.</small><input value={f.keywords} onChange={set("keywords")} /></label>
     {gaps && <p className="warn">Fill in everything in [brackets] first.</p>}
-    <button className="btn main" disabled={!!busy || gaps}>{busy || "Publish with free points"}</button>
-    <p className="mute">{d.settings.contract ? "After this you can open it in USDC too, from Questions." : "It can be opened in USDC later, once the contract is deployed."}</p></form></>;
+    <button className="btn main" disabled={!!busy || gaps}>{busy || "Publish question"}</button>
+    <p className="mute">Posting costs you nothing, and there is no limit. The same question can't be posted twice. {d.settings.contract ? "After this you can open it in USDC too, from Questions." : "It can be opened in USDC later, once the contract is deployed."}</p></form></>;
 }
 
 /** Ready to publish as they are: each one is dated `d`, and closes before anyone can know the answer. */
@@ -83,11 +98,11 @@ function Random({d, load}: P) {
   const answers = several ? f.answers.split("\n").map((x) => x.trim()).filter(Boolean) : [], open = d.events.filter((e) => e.category === "Random" && isOpen(e) && !e.hidden).length;
   const give = () => { const q = IDEAS[idea % IDEAS.length]!(midnight(3 + (idea % 5))); setF(q); setSeveral(!!q.answers); setIdea(idea + 1); };
   return <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => {
-      await api("staff/create", {title: f.title, icon: f.icon, category: "Random", answers, rules: `${f.yes.trim()} ${UNDECIDED}`, source: f.source, closesAt: Math.floor(new Date(f.closes).getTime() / 1000), keywords: ""});
+      await publish({title: f.title, icon: f.icon, category: "Random", answers, rules: `${f.yes.trim()} ${UNDECIDED}`, source: f.source, closesAt: Math.floor(new Date(f.closes).getTime() / 1000), keywords: ""});
       toast("Published in Random."); setF(BLANK()); setSeveral(false); await Promise.all([load(), reload()]); }); }}>
     <div><p>Ask about anything. It appears in the Random section of the home page{open > 0 && `, next to ${open} open now`}. To close, hide or open one in USDC, go to Questions.</p>
       <div className="chips"><button type="button" onClick={give}>🎲 {idea ? "Another idea" : "Give me an idea"}</button></div></div>
-    <div className="qrow"><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label><label>Question<input value={f.title} onChange={set("title")} minLength={10} maxLength={140} placeholder="Will it rain in Lagos on Friday?" required /></label></div>
+    <div className="qrow"><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label><label>Question<input value={f.title} onChange={set("title")} minLength={10} maxLength={140} placeholder="Will it rain in Lagos on Friday?" required /></label></div><Twin d={d} title={f.title} />
     <div className="chips" role="group" aria-label="Kind of question"><button type="button" aria-pressed={!several} className={several ? "" : "on"} onClick={() => setSeveral(false)}>Yes or No</button><button type="button" aria-pressed={several} className={several ? "on" : ""} onClick={() => setSeveral(true)}>Several answers</button></div>
     {several && <label>Answers, one per line<small>If something not on the list could happen, add "Something else".</small><textarea rows={5} value={f.answers} onChange={set("answers")} required /></label>}
     <label>{several ? "How is the right answer decided?" : "What makes it Yes?"}<small>Be exact, so two people reading it would never disagree. It can't be changed later.</small><textarea rows={4} value={f.yes} onChange={set("yes")} minLength={20} maxLength={2800} required /></label>
@@ -96,7 +111,7 @@ function Random({d, load}: P) {
     <label>Trading closes (your local time)<small>Before the answer can be known.</small><input type="datetime-local" value={f.closes} onChange={set("closes")} required /></label>
     <div className="chips">{([["Tomorrow", 1], ["3 days", 3], ["1 week", 7], ["1 month", 30]] as const).map(([t, n]) => <button type="button" key={t} onClick={() => setF({...f, closes: at(midnight(n))})}>{t}</button>)}</div>
     <p className="mute">Don't ask about someone dying, being hurt or arrested, or about private people.</p>
-    <button className="btn main" disabled={!!busy || (several && answers.length < 2)}>{busy || "Publish with free points"}</button></form>;
+    <button className="btn main" disabled={!!busy || (several && answers.length < 2)}>{busy || "Publish question"}</button></form>;
 }
 
 const PAGES: [string, string][] = [["/?s=All", "All open questions"], ["/docs/start", "How it works"], ["/news", "News"], ["/elections", "2027 elections"], ["/leaders", "Leaderboard"], ["/portfolio", "Portfolio"], ...CATEGORIES.map((c): [string, string] => [`/?s=${c}`, `Subject: ${c}`])];
@@ -178,7 +193,7 @@ function Dev({load}: P) {
   const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), st = useLoad(() => api<Stats>("staff/stats"), [], 60_000), [v, setV] = useState<Record<string, string>>({}), [who, setWho] = useState({address: "", name: "", creator: true, approver: false});
   const c = useLoad(async () => { if (!config.contract) return null; const r = <T,>(f: string) => read<T>(config.chainId, config.contract, f); const [vault, owner, treasury, paused, cap, deposit, fees] = await Promise.all([r<string>("vault"), r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("marketCap"), r<bigint>("objectionDeposit"), r<bigint>("feesReady")]); return {vault, owner, treasury, paused, cap, deposit, fees, held: await usdcOf(config.chainId, vault)}; }, [config.contract, config.chainId], 30_000);
   if (!st.d) return <p className="empty">{st.err || "Loading…"}</p>;
-  const {total: t, settings: s} = st.d, val = (k: string) => v[k] ?? s[k]!, dirty = Object.keys(v).filter((k) => v[k] !== s[k]);
+  const {total: t, settings: s} = st.d, val = (k: string) => v[k] ?? s[k]!, dirty = Object.keys(v).filter((k) => k !== "signin" && v[k] !== s[k]);
   const all = async (m: string) => { toast(m); await Promise.all([st.load(), load(), reload(), c.load()]); };
   const save = (b: Record<string, string>, m = "Saved.") => run("Saving…", async () => { await api("staff/settings", b); setV({}); await all(m); });
   const tx = (f: string, a: unknown[], m: string) => wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, f, a); await all(m); }) : ask("wallet");
@@ -193,6 +208,10 @@ function Dev({load}: P) {
     <section><h2>Free points</h2><div className="two">{input("start", "Points when joining")}{input("daily", "Points each day")}{input("seed", "Depth of new questions", "Higher: prices move less with each trade")}{input("approvals", "Approvers who must agree", "For points only. USDC always needs 2")}{input("blocked", "Countries without USDC", "Two-letter codes with commas, no spaces. Ask your lawyer")}</div>
       {dirty.length > 0 && <button className="btn main" disabled={!!busy} onClick={() => save(Object.fromEntries(dirty.map((k) => [k, v[k]!])))}>{busy || "Save changes"}</button>}
       <button className="btn line" disabled={!!busy} onClick={() => save({paused: s.paused === "1" ? "0" : "1"}, s.paused === "1" ? "Points trading is on." : "Points trading is paused.")}>{s.paused === "1" ? "Resume points trading" : "Pause points trading"}</button></section>
+    <section><h2>Google and email sign-in {s.signin ? <span className="tag">On</span> : <span className="tag">Off</span>}</h2><p className="mute">Each person who signs in this way gets a wallet of their own on Base. Coinbase guards the keys, not us. It needs a free project:</p>
+      <ol className="mute"><li>Sign up at <a href="https://portal.cdp.coinbase.com" target="_blank" rel="noopener noreferrer">portal.cdp.coinbase.com</a> and make a project.</li><li>In its wallet settings, under Domains, add {location.origin}. Under Authentication, check that email and Google are on.</li><li>Copy the Project ID and paste it here. It is public. Never paste an API key or a secret.</li></ol>
+      <label>Project ID<input value={val("signin")} placeholder="00000000-0000-0000-0000-000000000000" autoComplete="off" onChange={(e) => setV({...v, signin: e.target.value.trim()})} /></label>
+      {v.signin !== undefined && v.signin !== s.signin && <button className="btn main" disabled={!!busy} onClick={() => save({signin: v.signin!}, v.signin ? "Google and email sign-in is on." : "Google and email sign-in is off.")}>{busy || (v.signin ? "Turn on" : "Turn off")}</button>}</section>
     <section><h2>Staff</h2><p className="mute">Creators can open questions. Approvers decide results. For USDC they must also be added on the contract, which asks for your wallet.</p>
       <ul className="desk">{st.d.people.map((p) => <li key={p.address}><b>{p.name}</b> <span className="mute">{short(p.address)} · {[p.creator && "creator", p.approver && "approver"].filter(Boolean).join(", ") || "removed"}</span><div className="chips"><button onClick={() => setWho({address: p.address, name: p.name, creator: !!p.creator, approver: !!p.approver})}>Change</button>
         {config.contract && <><button disabled={!!busy} onClick={() => tx("setCreator", [p.address, !!p.creator], p.creator ? "Can open USDC questions." : "Can no longer open USDC questions.")}>{p.creator ? "Allow" : "Remove"} creator on Base</button><button disabled={!!busy} onClick={() => tx("setApprover", [p.address, !!p.approver], p.approver ? "Approver in 48 hours." : "No longer an approver on Base.")}>{p.approver ? "Add" : "Remove"} approver on Base</button></>}</div></li>)}</ul>

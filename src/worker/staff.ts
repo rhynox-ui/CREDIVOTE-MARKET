@@ -1,4 +1,5 @@
 // The private side: who may create questions, who approves results, and the dev page.
+import {alike} from "../shared/same.ts";
 import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
 import {base} from "viem/chains";
 import {CANDIDATES, CATEGORIES, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
@@ -90,10 +91,18 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
   if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
   const labels = (Array.isArray(b.answers) ? b.answers : []).map((x) => String(x).trim()).filter(Boolean);
   if (labels.length === 1 || labels.length > 20 || labels.some((l) => l.length > 60) || new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) throw new Bad("Write 2 to 20 different answers, or none for a Yes or No question.");
-  if (await db.prepare("SELECT 1 x FROM events WHERE title=? COLLATE NOCASE AND closes_at>? AND hidden=0").bind(title, t).first()) throw new Bad("That question is already open.");
+  // No question twice: every one that is open or still waits for its result is compared.
+  const {results: live} = await db.prepare("SELECT title FROM events WHERE done=0 AND hidden=0").all<{title: string}>();
+  const twin = live.find((x) => alike(x.title, title) === "same");
+  if (twin) throw new Bad(`This question is already posted: "${twin.title}"`);
+  const near = b.sure === true ? undefined : live.find((x) => alike(x.title, title) === "near");
+  if (near) throw new Bad(`This looks like one that is already posted: "${near.title}"`, 409);
   const multi = labels.length > 0, {y, n} = await pool(db, labels.length);
-  const e = await db.prepare("INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id")
+  const e = await db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10
+    WHERE NOT EXISTS (SELECT 1 FROM events WHERE title=?1 COLLATE NOCASE AND done=0 AND hidden=0) RETURNING id`)
     .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t).first<{id: number}>();
+  // Two people pressed Publish at the same moment.
+  if (!e) throw new Bad("This question is already posted.");
   await db.batch([
     ...(multi ? labels : [""]).map((l) => db.prepare("INSERT INTO markets(event_id,label,y,n) VALUES(?,?,?,?)").bind(e!.id, l, y, n)),
     db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT id,0,?,n*1.0/(y+n) FROM markets WHERE event_id=?").bind(t, e!.id),
@@ -141,7 +150,7 @@ export async function vote(db: D1Database, who: Staff, id: number, answer: strin
 const RULE: Partial<Record<keyof Settings, (v: string) => boolean>> = {
   real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453" || v === "84532",
   contract: (v) => v === "" || isAddress(v, {strict: false}), approvals: (v) => /^[1-5]$/.test(v),
-  front: () => false, start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
+  front: () => false, signin: (v) => v === "" || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v), start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
 };
 export async function setSettings(db: D1Database, who: Staff, b: Record<string, unknown>) {
   const entries = Object.entries(b).map(([k, v]) => [k, String(v).trim()] as [keyof Settings, string]);

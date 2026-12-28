@@ -1,7 +1,7 @@
 import {price} from "../shared/math.ts";
 import {type Category, type ChainState, type Config, type EventView, type NewsView, type Stats} from "../shared/types.ts";
 import {link, reader, syncNow} from "./chain.ts";
-import {Bad, ensureTables, now, settings, type Env} from "./db.ts";
+import {Bad, ensureTables, now, settings, type Env, type Settings} from "./db.ts";
 import {FEEDS, readNews} from "./news.ts";
 import * as points from "./points.ts";
 import * as staff from "./staff.ts";
@@ -10,10 +10,8 @@ type Req = Request & {cf?: {country?: string}};
 interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; keywords: string; state: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
-async function config(db: D1Database, country = ""): Promise<Config> {
-  const s = await settings(db);
-  return {real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily)};
-}
+const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily), signin: s.signin});
+const config = async (db: D1Database, country = "") => configOf(await settings(db), country);
 
 export async function events(db: D1Database, where = "e.hidden=0", ...args: (number | string)[]): Promise<EventView[]> {
   const t = now() - 86400;
@@ -70,9 +68,26 @@ let front: {db: D1Database; at: number; v: object} | null = null;
 async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
-  const v = {front: staff.frontOf((await settings(db)).front), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: await news(db, mixed(3), 30)};
+  const [s, stats, list, stories] = await Promise.all([settings(db), homeStats(db), events(db), news(db, mixed(3), 30)]);
+  const v = {front: staff.frontOf(s.front), stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
   front = {db, at: Date.now(), v};
   return v;
+}
+interface Kept { at: number; v: object; s: Settings }
+const KEPT = "https://kept.credivote/home2";
+/** The home page's content for the first view, from Cloudflare's nearest cache. An older copy is given at once and renewed behind it; the page asks for the newest numbers itself right after. */
+async function first(env: Env, later: (p: Promise<unknown>) => void): Promise<Kept> {
+  const cache = typeof caches === "undefined" ? null : (caches as unknown as {default: Cache}).default;
+  const make = async () => {
+    await ensureTables(env.DB);
+    const [s, v] = await Promise.all([settings(env.DB), home(env.DB)]), k: Kept = {at: Date.now(), v, s};
+    await cache?.put(KEPT, new Response(JSON.stringify(k), {headers: {"cache-control": "public, max-age=3600"}}));
+    return k;
+  };
+  const old = await cache?.match(KEPT).then((r) => r?.json<Kept>(), () => undefined);
+  if (!old) return make();
+  if (Date.now() - old.at > 10_000) later(make().catch((e) => console.error(e)));
+  return old;
 }
 
 async function api(req: Req, env: Env, url: URL): Promise<unknown> {
@@ -179,14 +194,21 @@ export async function preview(page: string, env: Env, url: URL) {
 
 const HEADERS = {"content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff"};
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) {
       const r = await env.ASSETS.fetch(req);
       if (!r.headers.get("content-type")?.includes("text/html") || req.method !== "GET" || r.status !== 200) return r;
       const page = await r.text(), headers = new Headers(r.headers);
       headers.delete("etag"); headers.delete("content-length");
-      return new Response(await preview(page, env, url).catch((e) => { console.error(e); return page; }), {headers});
+      const data = first(env, (p) => ctx?.waitUntil(p)).then((k) => JSON.stringify({config: configOf(k.s, (req as Req).cf?.country), ...k.v}).replace(/</g, "\\u003c"), (e) => { console.error(e); return ""; });
+      const text = await preview(page, env, url).catch((e) => { console.error(e); return page; }), cut = text.lastIndexOf("</body>"), {readable, writable} = new TransformStream<Uint8Array, Uint8Array>();
+      // The page goes out at once, so its files download while the content is being read. The content follows in the same answer.
+      const out = writable.getWriter(), put = (t: string) => out.write(new TextEncoder().encode(t));
+      const work = (async () => { await put(text.slice(0, cut)); const d = await data; if (d) await put(`<script id="home" type="application/json">${d}</script>`); await put(text.slice(cut)); await out.close(); })().catch((e) => console.error(e));
+      ctx?.waitUntil(work);
+      headers.set("cache-control", "no-cache");
+      return new Response(readable, {headers});
     }
     try {
       return new Response(JSON.stringify(await api(req as unknown as Req, env, url)), {headers: HEADERS});

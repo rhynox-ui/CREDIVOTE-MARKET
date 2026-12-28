@@ -7,7 +7,7 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2025-11-01",
   "keep_vars": true,
-  "assets": {"directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/", "/q/*"]},
+  "assets": {"directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*", "/", "/q/*", "/u/*", "/news", "/activity", "/elections", "/candidates", "/states", "/leaders", "/portfolio", "/wallet"]},
   "d1_databases": [{"binding": "DB", "database_name": "credivote"}],
   "ratelimits": [{"name": "LIMITER", "namespace_id": "7301", "simple": {"limit": 240, "period": 60}}],
   "triggers": {"crons": ["* * * * *"]},

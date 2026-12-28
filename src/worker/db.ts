@@ -32,19 +32,24 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, address TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
 
+const ADDED = ["events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''"];
 const ready = new WeakSet<object>();
 export async function ensureTables(db: D1Database) {
   if (ready.has(db)) return;
+  // One quick look instead of making everything again each time Cloudflare starts a new copy of this Worker.
+  const made = `${TABLES.length + ADDED.length}:${TABLES.join().length + ADDED.join().length}`;
+  if (await db.prepare("SELECT v FROM settings WHERE k='made'").first<{v: string}>().then((r) => r?.v === made, () => false)) { ready.add(db); return; }
   await db.batch(TABLES.map((t) => db.prepare(t)));
   // Added after the first version, so an older database gets it here.
-  for (const add of ["events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''"])
+  for (const add of ADDED)
     await db.prepare(`ALTER TABLE ${add}`).run().catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
   await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_wallet ON users(wallet) WHERE wallet IS NOT NULL").run();
+  await db.prepare("INSERT INTO settings VALUES('made',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(made).run();
   ready.add(db);
 }
 
 export const DEFAULTS = {
-  real: "0", paused: "0", chainId: "84532", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2", blocked: "US,CU,IR,KP,SY", front: "",
+  real: "0", paused: "0", chainId: "84532", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2", blocked: "US,CU,IR,KP,SY", front: "", signin: "",
   "fee.Politics": "400", "fee.Sports": "500", "fee.Economy": "400", "fee.Crypto": "700", "fee.Culture": "500", "fee.Random": "500",
   "fee.Finance": "400", "fee.Geopolitics": "400", "fee.Tech": "400", "fee.Weather": "500",
 };

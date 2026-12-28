@@ -20,7 +20,7 @@ export interface Banner { top: string; title: string; text: string; button: stri
 export interface Front { banners: Banner[]; count: {title: string; at: number} | null }
 export const FRONT: Front = {banners: [{top: "What's happening in Nigeria", title: "Predict. Stake. Win.", text: "Football, the naira, music, the weather, elections. Pick a side and win if you're right.", button: "Explore questions", to: "/?s=All", image: ""}], count: null};
 export interface Stats { traders: number; today: number }
-export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number }
+export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number; /** Public project id that turns on Google and email sign-in, or empty. */ signin: string }
 export interface Me { id: number; name: string; wallet: string | null; staff: boolean; balance: number; dailyAt: number; positions: Position[] }
 export interface Position { market: number; yes: number; no: number; spent: number; got: number }
 export interface Staff { address: string; owner: boolean; creator: boolean; approver: boolean; name: string }

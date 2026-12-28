@@ -1,6 +1,7 @@
 // The swipe row at the top of the home page: the banners staff write in Staff, Home page, then the top questions.
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import type {Banner, EventView} from "../shared/types.ts";
+import {VOTING} from "../shared/types.ts";
 import {api, date, pct, type EventPage} from "./api.ts";
 import {Chart, COLORS, isOpen, Link, money, useApp, useLoad, view} from "./ui.tsx";
 
@@ -19,6 +20,15 @@ export function Countdown({title, at, over}: {title: string; at: number; over?: 
   const s = Math.max(0, Math.floor(at - t / 1000)), two = (n: number) => String(n).padStart(2, "0");
   return <div className="count"><p>{title}</p><h2>{new Date(at * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos"})}</h2>
     {s ? <dl role="timer">{([["Days", Math.floor(s / 86400)], ["Hours", Math.floor(s / 3600) % 24], ["Minutes", Math.floor(s / 60) % 60], ["Seconds", s % 60]] as const).map(([k, v]) => <div key={k}><dd>{two(v)}</dd><dt>{k}</dt></div>)}</dl> : over && <p>{over}</p>}</div>;
+}
+
+/** The small countdown to the presidential election beside the logo at the bottom of every page. */
+export function VoteClock() {
+  const [t, setT] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setT(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const s = Math.floor(VOTING - t / 1000);
+  return <Link to="/elections" className="vote"><b>{s > 0 ? "Nigeria election countdown" : "Nigeria election"}</b>
+    {s > 0 ? <span role="timer">{([["days", Math.floor(s / 86400)], ["hrs", Math.floor(s / 3600) % 24], ["min", Math.floor(s / 60) % 60], ["sec", s % 60]] as const).map(([k, v]) => <span key={k}><strong>{String(v).padStart(2, "0")}</strong><small>{k}</small></span>)}</span> : <small>Voting day was 16 January 2027. See the markets</small>}</Link>;
 }
 
 const WIDE = matchMedia("(min-width:861px)");
