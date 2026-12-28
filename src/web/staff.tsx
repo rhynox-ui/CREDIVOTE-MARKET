@@ -147,7 +147,7 @@ function Dev({load}: P) {
 }
 
 function Deploy({people, save, chainId}: {people: Stats["people"]; save: (b: Record<string, string>) => Promise<void> | void; chainId: number}) {
-  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [chain, setChain] = useState(chainId), [f, setF] = useState({treasury: "", approvers: people.filter((p) => p.approver).map((p) => p.address).join("\n"), cap: "1000", deposit: "20"});
+  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [chain, setChain] = useState(chainId), [f, setF] = useState({treasury: wallet ?? "", approvers: people.filter((p) => p.approver).map((p) => p.address).join("\n"), cap: "1000", deposit: "20"});
   const list = f.approvers.split(/[\s,]+/).filter(Boolean), good = (a: string) => /^0x[0-9a-f]{40}$/i.test(a), ok = list.length >= 2 && list.every(good) && new Set(list.map((x) => x.toLowerCase())).size === list.length && good(f.treasury) && Number(f.cap) >= 1 && Number(f.deposit) >= 0;
   return <div className="form"><p>Not deployed yet. Start on the test network, try everything there, then use Base.</p>
     <div className="chips">{[84532, 8453].map((x) => <button key={x} className={x === chain ? "on" : ""} onClick={() => setChain(x)}>{chainName(x)}</button>)}</div>
