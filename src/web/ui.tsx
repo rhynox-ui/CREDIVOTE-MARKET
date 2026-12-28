@@ -1,5 +1,5 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from "react";
-import {CATEGORIES, type Front} from "../shared/types.ts";
+import {type Faces, CATEGORIES, type Front} from "../shared/types.ts";
 import type {Config, EventView, NewsView, Stats} from "../shared/types.ts";
 import {ago, pct, pts, short, usd, type Me} from "./api.ts";
 import {connected, say, wallets, type Found} from "./wallet.ts";
@@ -8,7 +8,7 @@ export type Mode = "points" | "usdc";
 /** Below this much ETH (in wei) a wallet may not be able to pay for its next transaction. */
 export const LOW_ETH = 10_000_000_000_000n;
 export type Ask = "join" | "wallet" | "account" | "search" | "menu" | null;
-export interface App { front: Front; config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: Ask) => void; signIn: (w: Found, step: (s: string) => void) => Promise<void>; signOut: () => void; saved: number[]; save: (id: number) => void; reload: () => Promise<void>; wallet: string | null }
+export interface App { front: Front; faces: Faces; config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: Ask) => void; signIn: (w: Found, step: (s: string) => void) => Promise<void>; signOut: () => void; saved: number[]; save: (id: number) => void; reload: () => Promise<void>; wallet: string | null }
 export const Ctx = createContext<App>(null!);
 export const useApp = () => useContext(Ctx);
 
@@ -75,7 +75,7 @@ export const Icon = ({n}: {n: string}) => <svg className="i" viewBox="0 0 24 24"
 export function Menu({close}: {close: () => void}) {
   const {me, ask, signOut, path, config, mode, setMode} = useApp();
   const row = (to: string, t: string, i: string, more?: string) => <Link to={to} className={`it ${path === to ? "on" : ""}`} onClick={close}><Icon n={i} />{t}{more && <small>{more}</small>}</Link>;
-  const live = <>{row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}</>, vote = <>{row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}</>;
+  const live = <>{row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}</>, vote = <>{row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}{row("/governors", "Governors", "vote", "6 February")}</>;
   return <Sheet title="Menu" side close={close}>
     {me ? <div className="mecard"><Link to="/portfolio" onClick={close}><b>{me.name}</b><small>{pts(me.balance)} points{me.wallet ? ` · ${short(me.wallet)}` : ""}</small></Link>{!me.wallet && <button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button>}</div>
       : <div className="mecard"><small>Start with {config.start.toLocaleString("en")} free points.</small><button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button><button className="btn line" onClick={() => ask("join")}>Join without a wallet</button></div>}
@@ -110,13 +110,32 @@ export const RESULT = ["", "Yes", "No", "Void"];
 
 /** The photo staff gave the question, or its emoji. */
 export const Ico = ({e}: {e: EventView}) => { const [bad, setBad] = useState(false); return <span className="ico">{e.image && !bad ? <img src={e.image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBad(true)} /> : e.icon || "🗳️"}</span>; };
+const PARTY: Record<string, string> = {APC: "#1257c9", ADC: "#c04a00", NDC: "#14700a", APM: "#6a2fc4", PDP: "#b3382c", SDP: "#8a5a00", AAC: "#a01246", PRP: "#00697a", LP: "#7a3b00"};
+export const partyColor = (p: string) => PARTY[p] ?? "#4d6355";
+/** "Peter Obi (NDC)" is a name and a party. */
+export const split = (label: string) => { const m = /^(.*) \((\w+)\)$/.exec(label); return {name: m?.[1] ?? label, party: m?.[2] ?? ""}; };
+const isParty = (l: string) => /^[A-Z]{2,4}$/.test(l);
+/** The photo of an answer. Without one, or if it doesn't load: the initials, or the party. */
+export function Face({label}: {label: string}) {
+  const {faces} = useApp(), [bad, setBad] = useState(""), f = faces[label.toLowerCase()], {name, party} = split(label);
+  if (f && bad !== f.image) return <img className="face" src={f.image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={() => setBad(f.image)} />;
+  const p = isParty(label);
+  return <span className={p ? "face pt" : "face"} style={{background: partyColor(p ? label : party)}} aria-hidden="true">{p ? label : party ? name.split(" ").map((x) => x[0]).slice(0, 2).join("") : "+"}</span>;
+}
+/** Only questions about people, parties or anything with a photo get pictures next to the answers. */
+export const hasFaces = (e: EventView, faces: Faces) => e.multi && e.markets.some((m) => !!faces[m.label.toLowerCase()] || !!split(m.label).party || isParty(m.label));
+/** Free licences ask for the photographer's name. */
+export function Credits({labels}: {labels: string[]}) {
+  const {faces} = useApp(), list = labels.map((l) => ({l, ...faces[l.toLowerCase()]})).filter((x) => x.credit);
+  return list.length ? <p className="mute credits">Photos: {list.map((x, i) => <span key={x.l}>{i > 0 && " · "}{split(x.l).name} by {x.link ? <a href={x.link} target="_blank" rel="noopener noreferrer">{x.credit}</a> : x.credit}</span>)}</p> : null;
+}
 /** How likely Yes is, as a dial. */
 const Dial = ({p}: {p: number}) => <span className="dial"><svg viewBox="0 0 64 36" width="64" height="36" aria-hidden="true"><path d="M5 33a27 27 0 0 1 54 0" pathLength="100" /><path d="M5 33a27 27 0 0 1 54 0" pathLength="100" strokeDasharray={`${Math.max(1, p * 100)} 200`} className="v" /></svg><b>{pct(p)}</b><small>chance</small></span>;
 export function Card({e}: {e: EventView}) {
-  const {mode} = useApp(), v = view(e, mode), first = v.ms[0]!, to = `/q/${e.id}`;
+  const {mode, faces} = useApp(), v = view(e, mode), first = v.ms[0]!, to = `/q/${e.id}`, pics = hasFaces(e, faces);
   return <article className="card">
     <Link to={to} className="card-t"><Ico e={e} /><h3>{e.title}</h3>{!e.multi && <Dial p={first.p} />}</Link>
-    {e.multi ? <ul>{v.top.slice(0, 2).map(({m, p}) => <li key={m.id}><span>{m.label}{m.result === 1 && " ✓"}</span><b>{pct(p)}</b>{isOpen(e) && <><Link to={`${to}?m=${m.id}&side=yes`} className="mini yes">Yes</Link><Link to={`${to}?m=${m.id}&side=no`} className="mini no">No</Link></>}</li>)}</ul>
+    {e.multi ? <ul>{v.top.slice(0, 2).map(({m, p}) => <li key={m.id}>{pics && <Face label={m.label} />}<span>{m.label}{m.result === 1 && " ✓"}</span><b>{pct(p)}</b>{isOpen(e) && <><Link to={`${to}?m=${m.id}&side=yes`} className="mini yes">Yes</Link><Link to={`${to}?m=${m.id}&side=no`} className="mini no">No</Link></>}</li>)}</ul>
       : e.done ? <p className="result">Result: {RESULT[first.m.result]}</p> : isOpen(e) ? <div className="pair"><Link to={`${to}?m=${first.m.id}&side=yes`} className="btn yes">Yes {pct(first.p)}</Link><Link to={`${to}?m=${first.m.id}&side=no`} className="btn no">No {pct(1 - first.p)}</Link></div> : <p className="result">Waiting for the result</p>}
     <footer><span>{money(mode, v.volume)} traded</span><span>{e.category}</span>{!e.multi && <Change v={first.change} />}<Star id={e.id} /></footer>
   </article>;

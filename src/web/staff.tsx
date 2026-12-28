@@ -1,10 +1,10 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useState, type ReactNode} from "react";
-import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
+import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, governorQuestion, GOVERNORS, GUBER, OTHERS, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
-import {Ico, isOpen, Link, RESULT, Part, useApp, useBusy, useLoad} from "./ui.tsx";
+import {Face, Ico, split, isOpen, Link, RESULT, Part, useApp, useBusy, useLoad} from "./ui.tsx";
 import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, dollarOf, payUsdc, read, supplyOf, usdcOf, tokenOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
 
@@ -25,8 +25,6 @@ export default function Staff() {
 }
 type P = {d: Desk; load: () => Promise<void>};
 
-// States that vote for a governor in this round.
-const GOVERNORS = STATES.filter((s) => !["Anambra", "Bayelsa", "Edo", "Ekiti", "FCT Abuja", "Imo", "Kogi", "Ondo", "Osun"].includes(s));
 interface Form { title: string; icon: string; category: Category; answers: string; rules: string; source: string; closes: string; due?: string; keywords: string }
 const EMPTY: Form = {title: "", icon: "", category: "Politics", answers: "", rules: "", source: "", closes: "", keywords: ""};
 const local = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
@@ -34,7 +32,7 @@ const sec = (v: string | undefined) => (v ? Math.floor(new Date(v).getTime() / 1
 /** Trading stops as voting starts. INEC gives the result days later. */
 const VOTE_DATES = {closes: local(new Date(VOTING * 1000).toISOString()), due: local(new Date(DECLARED * 1000).toISOString())};
 const TEMPLATES: [string, Form][] = [
-  ["🗳️ President 2027", {title: "Who will win the 2027 presidential election?", icon: "🗳️", category: "Politics", answers: [...CANDIDATES, "Another candidate"].join("\n"), rules: `The winner is the candidate INEC officially declares and returns as winner of the 2027 Nigerian presidential election. If there is a run-off, the winner of the run-off counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", ...VOTE_DATES, keywords: "INEC, Tinubu, Atiku, Peter Obi, Makinde, presidential election, presidential candidate, 2027 election"}],
+  ["🗳️ President 2027", {title: "Who will win the 2027 presidential election?", icon: "🗳️", category: "Politics", answers: [...CANDIDATES, ...OTHERS, "Another candidate"].join("\n"), rules: `The winner is the candidate INEC officially declares and returns as winner of the 2027 Nigerian presidential election. If there is a run-off, the winner of the run-off counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", ...VOTE_DATES, keywords: "INEC, Tinubu, Atiku, Peter Obi, Makinde, presidential election, presidential candidate, 2027 election"}],
   ["🔁 Run-off", {title: "Will the 2027 presidential election go to a run-off?", icon: "🔁", category: "Politics", answers: "", rules: `Yes if INEC officially declares that no candidate met the requirements to win in the first round and that a second election will be held. If INEC declares a winner after the first round, the answer is No. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", ...VOTE_DATES, keywords: "run-off, runoff, second round, presidential election"}],
   ["🗺️ States won", {title: "Will [candidate] get the most votes in [number] or more states?", icon: "🗺️", category: "Politics", answers: "", rules: `Count the states, and the FCT as one more, where [candidate] has the most valid votes in the state results INEC announces for the first round of the 2027 presidential election. Yes if the count is [number] or more. A tie for first place in a state doesn't count for anyone. ${COURT}`, source: "INEC's state results for the presidential election (inecnigeria.org)", ...VOTE_DATES, keywords: "[candidate], presidential election"}],
   ["📊 Turnout", {title: "Will turnout in the 2027 presidential election be above [number]%?", icon: "📊", category: "Politics", answers: "", rules: `Turnout is the number of accredited voters divided by the number of registered voters, both taken from the final result INEC announces for the first round. Yes if it is above [number]%. ${COURT}`, source: "INEC's final result for the presidential election (inecnigeria.org)", ...VOTE_DATES, keywords: "turnout, INEC, PVC, voters"}],
@@ -46,7 +44,7 @@ const TEMPLATES: [string, Form][] = [
   ["📈 Up or down", {title: "Will [Bitcoin] end higher on [date]?", icon: "📈", category: "Crypto", answers: "", rules: "Yes if the closing price for [date] is higher than the closing price of the day before. If it is the same or lower, the answer is No.", source: "", closes: "", keywords: ""}],
   ["🎵 Award", {title: "Who will win [award] at [show]?", icon: "🎵", category: "Culture", answers: "[name]\n[name]\nSomeone else", rules: "The winner is whoever the organisers announce as the winner of [award] at [show]. If two people share it, or the award isn't given by [date], the question is void.", source: "The organisers' official announcement", closes: "", keywords: ""}],
 ];
-const governor = (state: string): Form => ({title: `Which party will win the 2027 ${state} governorship election?`, icon: "🏛️", category: "Politics", answers: "APC\nADC\nPDP\nNDC\nAnother party", rules: `The winner is the party of the candidate INEC officially declares and returns as Governor of ${state} State in the 2027 election. If there is a rerun or run-off, the final declaration counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local("2027-02-06T07:00:00Z"), due: local("2027-02-09T22:59:00Z"), keywords: `${state} governor, ${state} governorship, ${state} guber`});
+const governor = (state: string): Form => { const {answers, ...q} = governorQuestion(state); return {...q, category: "Politics", answers: answers.join("\n"), closes: local(new Date(GUBER * 1000).toISOString()), due: local("2027-02-09T22:59:00Z")}; };
 
 const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
 /** Our own calendar: the browser inside a wallet app often doesn't open the phone's. `value` is local time, as in 2027-01-16T08:00. */
@@ -73,9 +71,9 @@ function Dates({closes, due, set, vote = false, fixed = false}: {closes: string;
 }
 
 /** Makes a photo small enough to load fast. Drawing it again also leaves out where it was taken. */
-async function shrink(file: File): Promise<string> {
+async function shrink(file: File, small = false): Promise<string> {
   const b = await createImageBitmap(file).catch(() => { throw new Error("This photo can't be opened. Choose a JPG or PNG picture."); });
-  for (const [side, q] of [[1200, 0.82], [1000, 0.72], [800, 0.6], [600, 0.5]] as const) {
+  for (const [side, q] of small ? [[400, 0.82]] as const : [[1200, 0.82], [1000, 0.72], [800, 0.6], [600, 0.5]] as const) {
     const k = Math.min(1, side / Math.max(b.width, b.height)), c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(b.width * k)); c.height = Math.max(1, Math.round(b.height * k));
     const g = c.getContext("2d")!; g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(b, 0, 0, c.width, c.height);
@@ -90,6 +88,15 @@ function Photo({value, set}: {value: string; set: (v: string) => void}) {
     {value && <img src={value} alt="Your photo" referrerPolicy="no-referrer" />}
     <div className="chips"><label className="pick-photo">{busy || (value ? "Choose another photo" : "Choose a photo")}<input type="file" accept="image/*" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void run("Preparing…", async () => set(await shrink(f))); }} /></label>{value && <button type="button" onClick={() => set("")}>Remove photo</button>}</div>
     {!value.startsWith("data:") && <label>Or paste a picture link<input type="url" value={value} onChange={(e) => set(e.target.value.trim())} maxLength={500} placeholder="https://" /></label>}</div>;
+}
+/** One photo for each answer. Saved at once, and used on every question with the same answer. */
+function AnswerPhotos({labels}: {labels: string[]}) {
+  const {faces, reload, toast} = useApp(), [busy, run] = useBusy(), [at, setAt] = useState(""), [link, setLink] = useState(""), [credit, setCredit] = useState("");
+  const save = (label: string, photo: string, by = "") => run("Saving…", async () => { await api("staff/face", {label, photo, credit: by}); await reload(); setAt(""); setLink(""); setCredit(""); toast(photo ? `The photo of ${split(label).name} is on.` : "The photo is gone."); });
+  return <details className="faces"><summary>Photos of the answers ({labels.filter((l) => faces[l.toLowerCase()]).length} of {labels.length})</summary><p className="mute">Saved at once, and used on every question with the same answer. Only use photos you are allowed to use.</p>
+    <ul>{labels.map((l) => { const has = faces[l.toLowerCase()]; return <li key={l}><Face label={l} /><b>{l}</b><button type="button" onClick={() => { setAt(at === l ? "" : l); setLink(""); setCredit(has?.credit ?? ""); }}>{has ? "Change" : "Add"}</button>
+      {at === l && <div className="photo"><label>Photo by<small>Leave empty if the photo is yours.</small><input value={credit} onChange={(e) => setCredit(e.target.value)} maxLength={160} placeholder="Name of the photographer, licence" /></label><div className="chips"><label className="pick-photo">{busy || "Choose a photo"}<input type="file" accept="image/*" aria-label={`Photo of ${l}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void shrink(f, true).then((s) => save(l, s, credit), (x: Error) => toast(x.message, true)); }} /></label>{has && <button type="button" disabled={!!busy} onClick={() => save(l, "")}>Remove photo</button>}</div>
+        <label>Or paste a picture link<input type="url" value={link} onChange={(e) => setLink(e.target.value.trim())} maxLength={500} placeholder="https://" /></label>{link && <button type="button" className="btn line" disabled={!!busy} onClick={() => save(l, link, credit)}>Use this link</button>}</div>}</li>; })}</ul></details>;
 }
 /** Asks once more when the server finds a very similar question. */
 async function publish(body: object) {
@@ -124,6 +131,7 @@ function Create({d, load, next}: P & {next: () => void}) {
     <div className="two">{!only && <label>Subject<select value={f.category} onChange={set("category")}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label>}<label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label></div>
     <Photo value={photo} set={setPhoto} />
     <label>Answers, one per line<small>Leave empty for a Yes or No question. Always add "Another…" so every result is covered.</small><textarea rows={5} value={f.answers} onChange={set("answers")} /></label>
+    {answers.length > 1 && <AnswerPhotos labels={[...new Set(answers)].slice(0, 20)} />}
     <label>Rules<small>Say exactly what makes it Yes, and what happens if it is cancelled. They can't be changed later.</small><textarea rows={6} value={f.rules} onChange={set("rules")} minLength={40} required /></label>
     <label>Where the result comes from<input value={f.source} onChange={set("source")} required /></label>
     <Dates closes={f.closes} due={f.due ?? ""} vote={/presidential|2027 president/i.test(f.title)} set={(v) => setF({...f, ...v})} />
@@ -196,24 +204,28 @@ function FrontDesk({d}: P) {
 }
 
 function Questions({d, load}: P) {
-  const {config, toast, wallet, ask, reload} = useApp(), [busy, run] = useBusy(), [seed, setSeed] = useState("50"), [form, setForm] = useState(0), [pic, setPic] = useState<{id: number; v: string} | null>(null), [when, setWhen] = useState<{id: number; closes: string; due: string; states: boolean} | null>(null);
+  const {config, toast, wallet, ask, reload} = useApp(), [busy, run] = useBusy(), [seed, setSeed] = useState("50"), [form, setForm] = useState(0), [pic, setPic] = useState<{id: number; v: string} | null>(null), [when, setWhen] = useState<{id: number; closes: string; due: string; group: boolean} | null>(null);
   const done = async (t: string) => { toast(t); await Promise.all([load(), reload()]); };
   const edit = (e: EventView, b: object, t: string) => run("Saving…", async () => { await api("staff/edit", {id: e.id, ...b}); await done(t); });
+  /** Others that close at the same moment, such as every question about one voting day. */
+  const friends = (e: EventView) => d.events.filter((x) => x.id !== e.id && !x.done && x.closesAt === e.closesAt && !x.markets.some((m) => m.chain)).length;
   if (!d.events.length) return <p className="empty">No questions yet. Make the first one in Create.</p>;
   return <ul className="desk">{d.events.map((e) => { const linked = e.markets.some((m) => m.chain), n = e.markets.length, money = Number(seed);
     return <li key={e.id}><Link to={`/q/${e.id}`} className="with">{e.image && <Ico e={e} />}<b>{!e.image && `${e.icon} `}{e.title}</b></Link><p className="mute">{e.done ? "Finished" : isOpen(e) ? `Closes ${date(e.closesAt, true)}` : "Closed"}{!e.done && e.due > 0 && ` · result expected by ${date(e.due)}`} · {pts(e.markets.reduce((a, m) => a + m.volume, 0))} pts{linked && ` · ${usd(e.markets.reduce((a, m) => a + (m.chain?.volume ?? 0), 0))} USDC`}{e.paused && !e.done && " · paused"}{e.hidden && " · hidden"}</p>
       <div className="chips">{d.staff.owner && <button disabled={!!busy} onClick={() => edit(e, {featured: !e.featured}, e.featured ? "Taken off the top." : "Now at the top of the home page.")}>{e.featured ? "★ On top" : "☆ Put on top"}</button>}
         <button disabled={!!busy} onClick={() => edit(e, {hidden: !e.hidden}, e.hidden ? "Visible again." : "Hidden.")}>{e.hidden ? "Show" : "Hide"}</button>
         {isOpen(e) && (!linked || d.staff.owner) && <button disabled={!!busy} onClick={() => { const b = {paused: !e.paused}, t = e.paused ? "Buying is on again." : "Buying is paused. People can still sell."; if (!linked) return edit(e, b, t); return wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, "setMarketPaused", [e.markets.map((m) => BigInt(m.chain!.id)), !e.paused]); await api("staff/edit", {id: e.id, ...b}); await done(t); }) : ask("wallet"); }}>{e.paused ? "Resume" : "Pause"}</button>}
-        {isOpen(e) && <button disabled={!!busy} onClick={() => confirm(`Close trading now for "${e.title}"? It can't be reopened.`) && (linked ? wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, "closeEarly", [e.markets.map((m) => BigInt(m.chain!.id))]); await api("staff/sync", {}); await done("Closed."); }) : ask("wallet") : edit(e, {close: true}, "Closed."))}>Close now</button>}
+        {isOpen(e) && <button disabled={!!busy} onClick={() => confirm(`Close trading now for "${e.title}"?${linked ? " It can't be reopened." : ""}`) && (linked ? wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, "closeEarly", [e.markets.map((m) => BigInt(m.chain!.id))]); await api("staff/sync", {}); await done("Closed."); }) : ask("wallet") : edit(e, {close: true}, "Closed."))}>Close now</button>}
         {isOpen(e) && !linked && config.contract && <button onClick={() => setForm(form === e.id ? 0 : e.id)}>Open in USDC</button>}
-        {!e.done && !halfOpen(config.contract, e.id) && <button disabled={!!busy} onClick={() => setWhen(when?.id === e.id ? null : {id: e.id, closes: at(e.closesAt * 1000), due: e.due ? at(e.due * 1000) : "", states: !!e.state})}>Change dates</button>}
+        {!e.done && !halfOpen(config.contract, e.id) && <button disabled={!!busy} onClick={() => setWhen(when?.id === e.id ? null : {id: e.id, closes: at(e.closesAt * 1000), due: e.due ? at(e.due * 1000) : "", group: friends(e) > 0})}>Change dates</button>}
         <button disabled={!!busy} onClick={() => setPic(pic?.id === e.id ? null : {id: e.id, v: e.image.startsWith("/") ? "" : e.image})}>{e.image ? "Change photo" : "Add photo"}</button>
         {linked && e.done && <button disabled={!!busy} onClick={() => { if (!wallet) return ask("wallet"); const to = prompt("Wallet to send it to (0x…)", wallet)?.trim(); if (!to) return; if (!/^0x[0-9a-f]{40}$/i.test(to)) return toast("That is not a wallet address.", true); void run("Check your wallet…", async () => { for (const m of e.markets) await write(config.chainId, config.contract, "returnSeed", [BigInt(m.chain!.id), to]); await done("The starting money was sent."); }); }}>Return starting money</button>}</div>
-      {when?.id === e.id && <div className="note dates"><Dates closes={when.closes} due={when.due} vote={!!e.state || /presidential/i.test(e.title)} fixed={linked || !isOpen(e)} set={(v) => setWhen({...when, ...v})} />
+      {e.multi && <AnswerPhotos labels={e.markets.map((m) => m.label)} />}
+      {when?.id === e.id && <div className="note dates"><Dates closes={when.closes} due={when.due} vote={!!e.state || /presidential/i.test(e.title)} fixed={linked || !(isOpen(e) || (d.staff.owner && !d.votes.some((v) => v.event === e.id)))} set={(v) => setWhen({...when, ...v})} />
         {linked && isOpen(e) && <p>The closing time is written in the contract, so it can't change.</p>}
-        {e.state && <label className="tick"><input type="checkbox" checked={when.states} onChange={(x) => setWhen({...when, states: x.target.checked})} />Use these dates for every state question</label>}
-        <button className="btn main" disabled={!!busy || !when.closes || (!!when.due && sec(when.due) < sec(when.closes))} onClick={() => { const moved = !linked && isOpen(e) && when.closes !== at(e.closesAt * 1000); if (moved && !confirm(`Trading will close ${date(sec(when.closes), true)}. People who already traded will see the new time. Change it?`)) return; void edit(e, {...(moved && {closesAt: sec(when.closes)}), due: sec(when.due), states: when.states && !!e.state}, "The dates are changed.").then(() => setWhen(null)); }}>{busy || "Save dates"}</button></div>}
+        {friends(e) > 0 && <label className="tick"><input type="checkbox" checked={when.group} onChange={(x) => setWhen({...when, group: x.target.checked})} />Move the {friends(e)} other questions that close at the same time too</label>}
+        {!isOpen(e) && !linked && <p>Trading has closed. A new closing time opens it again. Only do this if voting was postponed and nobody can know the result.</p>}
+        <button className="btn main" disabled={!!busy || !when.closes || (!!when.due && sec(when.due) < sec(when.closes))} onClick={() => { const moved = !linked && when.closes !== at(e.closesAt * 1000); if (moved && !confirm(`Trading${when.group ? ` on ${friends(e) + 1} questions` : ""} will close ${date(sec(when.closes), true)}. People who already traded will see the new time. Change it?`)) return; void edit(e, {...(moved && {closesAt: sec(when.closes)}), due: sec(when.due), group: when.group}, "The dates are changed.").then(() => setWhen(null)); }}>{busy || "Save dates"}</button></div>}
       {pic?.id === e.id && <div className="note"><Photo value={pic.v} set={(v) => setPic({id: e.id, v})} /><div className="chips"><button className="go-in" disabled={!!busy || !pic.v} onClick={() => run("Saving…", async () => { await api("staff/edit", {id: e.id, photo: pic.v}); setPic(null); await done("The photo is on."); })}>{busy || "Save photo"}</button>{e.image && <button disabled={!!busy} onClick={() => run("Saving…", async () => { await api("staff/edit", {id: e.id, photo: ""}); setPic(null); await done("The photo is gone."); })}>Take the photo off</button>}</div></div>}
       {form === e.id && <div className="note"><label>Starting money for each answer (USDC)<input inputMode="decimal" value={seed} onChange={(x) => setSeed(x.target.value)} /></label>
         <p>You pay {usd(money * n * 1e6 || 0)} in total{n > 1 && ` (${n} answers)`}. It lets people trade from the first minute. <b>It is at risk:</b> it pays the people who are right, and you can lose most of it. What is left comes back at the end. It opens at the chance people have given it with points so far. You may get some shares of your own, shown in your Portfolio. Fee rate: {Number(d.settings[`fee.${e.category}`]) / 100}%.</p>

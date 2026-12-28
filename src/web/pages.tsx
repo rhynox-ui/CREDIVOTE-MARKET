@@ -1,7 +1,7 @@
 import {useEffect, useRef, useState} from "react";
 import {CATEGORIES, type Act, type EventView, type Leader, type Profile} from "../shared/types.ts";
 import {ago, api, date, pct, pts, store, usd, type EventPage, type Me} from "./api.ts";
-import {Ico, Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
+import {Ico, Credits, Face, hasFaces, Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
 import {ElectionHome, StatsBar, VoteNav} from "./election.tsx";
 import {Deck} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
@@ -97,13 +97,13 @@ function Talk({d, m}: {d: EventPage; m: EventView["markets"][number]}) {
 /** On a phone the ticket sits above the answers. */
 const toTicket = () => { if (innerWidth <= 860) document.querySelector(".ticket")?.scrollIntoView({block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };
 export function Question({id}: {id: number}) {
-  const {mode, config, reload, toast, wallet, ask, me, setMe, events} = useApp(), q = new URLSearchParams(location.search), [range, setRange] = useState("all");
+  const {faces, mode, config, reload, toast, wallet, ask, me, setMe, events} = useApp(), q = new URLSearchParams(location.search), [range, setRange] = useState("all");
   const [pick, setPick] = useState(Number(q.get("m")) || 0), [side, setSide] = useState(q.get("side") !== "no"), [busy, run] = useBusy();
   const {d, err, load} = useLoad(() => api<EventPage>(`event/${id}?range=${range}&real=${mode === "usdc" ? 1 : 0}`), [id, range, mode], 15_000);
   // Points paid out while the page was open.
   useEffect(() => { if (d?.event.done && me) void api<Me>("me").then(setMe, () => {}); }, [d?.event.done]);
   if (!d) return <p className="empty">{err || "Loading…"}</p>;
-  const e = d.event, v = view(e, mode), m = e.markets.find((x) => x.id === pick) ?? v.top[0]!.m, open = isOpen(e);
+  const e = d.event, v = view(e, mode), pics = hasFaces(e, faces), m = e.markets.find((x) => x.id === pick) ?? v.top[0]!.m, open = isOpen(e);
   const lines = (e.multi ? v.top.slice(0, 4) : v.ms).map((x) => ({id: x.m.id, name: x.m.label || "Yes", now: x.p, color: COLORS[e.markets.indexOf(x.m) % COLORS.length]!, pts: d.history.filter((h) => h.m === x.m.id)}));
   const refresh = () => { void load(); void reload(); }, hours = Math.floor(Date.now() / 1000);
   const near = events.filter((x) => x.id !== e.id && isOpen(x) && x.category === e.category && (mode === "points" || x.markets.some((y) => y.chain))).sort((a, b) => +(!!b.state === !!e.state) - +(!!a.state === !!e.state) || view(b, mode).volume - view(a, mode).volume).slice(0, 4);
@@ -115,8 +115,9 @@ export function Question({id}: {id: number}) {
       {!e.multi && <p className="chance">{pct(v.ms[0]!.p)} <small>chance of Yes</small> <Change v={v.ms[0]!.change} /></p>}
       <Chart lines={lines} from={range === "all" ? e.createdAt : hours - {"1d": 1, "1w": 7, "1m": 30}[range]! * 86400} />
       <nav className="cats small" aria-label="Time">{[["1d", "1 day"], ["1w", "1 week"], ["1m", "1 month"], ["all", "All"]].map(([k, t]) => <button key={k} className={k === range ? "on" : ""} onClick={() => setRange(k!)}>{t}</button>)}</nav>
-      {e.multi && <ul className="answers">{v.top.map(({m: x, p, change, volume}) => <li key={x.id} className={x.id === m.id ? "on" : ""}><button className="name" onClick={() => setPick(x.id)}><b>{x.label}</b><small>{money(mode, volume)}</small></button><span className="n">{e.done ? RESULT[x.result] : pct(p)}<Change v={e.done ? 0 : change} /></span>
+      {e.multi && <ul className="answers">{v.top.map(({m: x, p, change, volume}) => <li key={x.id} className={x.id === m.id ? "on" : ""}><button className="name" onClick={() => setPick(x.id)}>{pics && <Face label={x.label} />}<span><b>{x.label}</b><small>{money(mode, volume)}</small></span></button><span className="n">{e.done ? RESULT[x.result] : pct(p)}<Change v={e.done ? 0 : change} /></span>
         {open && <><button className={`mini yes ${x.id === m.id && side ? "on" : ""}`} onClick={() => { setPick(x.id); setSide(true); toTicket(); }}>Yes</button><button className={`mini no ${x.id === m.id && !side ? "on" : ""}`} onClick={() => { setPick(x.id); setSide(false); toTicket(); }}>No</button></>}</li>)}</ul>}
+      {pics && <Credits labels={e.markets.map((x) => x.label)} />}
       {e.done && !e.multi && <p className="done">Result: {RESULT[e.markets[0]!.result]}</p>}
       {objectable.length > 0 && <div className="note"><b>The result given: {objectable.map((x) => `${x.label} ${RESULT[x.chain!.proposed]}`).join(", ").trim()}</b><p>It becomes final {date(objectable[0]!.chain!.readyAt, true)}. If you think it is wrong you can object with a deposit. You get the deposit back if the result changes.</p>
         {objectable.map((x) => <button key={x.id} className="btn line" disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { await object(config.chainId, config.contract, x.chain!.id); toast("Your objection is in. The question will be decided again."); refresh(); }) : ask("wallet")}>{busy || `Object${x.label ? ` to ${x.label}` : ""}`}</button>)}</div>}

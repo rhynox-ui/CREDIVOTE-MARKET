@@ -2,7 +2,7 @@
 import {alike} from "../shared/same.ts";
 import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
 import {base} from "viem/chains";
-import {CANDIDATES, CATEGORIES, DECLARED, ELECTION_FRONT, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
+import {CANDIDATES, CATEGORIES, DECLARED, ELECTION_FRONT, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Faces, type Front, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
@@ -100,6 +100,21 @@ export async function createStates(db: D1Database, who: Staff) {
   return {made: made!.meta.changes};
 }
 
+/** The photo of one answer, on every question that has it. Empty takes it off. */
+export async function saveFace(db: D1Database, who: Staff, b: Record<string, unknown>) {
+  const label = str(b.label, 1, 60, "Answer").toLowerCase(), pic = photo(db, b.photo), credit = String(b.credit ?? "").trim().slice(0, 160), link = String(b.link ?? "").trim();
+  if (link && !/^https:\/\/[^\s"'<>]{4,495}$/.test(link)) throw new Bad("The link must start with https://");
+  await db.batch([
+    db.prepare("DELETE FROM photos WHERE '/api/photo/'||id=(SELECT image FROM faces WHERE label=?)").bind(label), ...pic.save,
+    pic.image ? db.prepare("INSERT INTO faces VALUES(?,?,?,?) ON CONFLICT(label) DO UPDATE SET image=excluded.image, credit=excluded.credit, link=excluded.link").bind(label, pic.image, credit, link) : db.prepare("DELETE FROM faces WHERE label=?").bind(label),
+    note(db, who, `${pic.image ? "New photo" : "Photo removed"}: ${label}`),
+  ]);
+}
+export async function faces(db: D1Database): Promise<Faces> {
+  const {results} = await db.prepare("SELECT * FROM faces LIMIT 500").all<{label: string; image: string; credit: string; link: string}>();
+  return Object.fromEntries(results.map(({label, ...f}) => [label, f]));
+}
+
 /** Checks the two dates of a question. The result can't be expected before trading closes. */
 function dates(closes: number, due: number, t: number) {
   if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
@@ -140,7 +155,7 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
 
 /** Only things that don't change what people traded on. */
 export async function editEvent(db: D1Database, who: Staff, id: number, b: Record<string, unknown>) {
-  const e = await db.prepare("SELECT title, state, done, closes_at, (SELECT COUNT(*) FROM markets WHERE event_id=events.id AND chain_no IS NOT NULL) chain FROM events WHERE id=?").bind(id).first<{title: string; state: string; done: number; closes_at: number; chain: number}>();
+  const e = await db.prepare("SELECT title, done, closes_at, due, (SELECT COUNT(*) FROM markets WHERE event_id=events.id AND chain_no IS NOT NULL) chain FROM events WHERE id=?").bind(id).first<{title: string; done: number; closes_at: number; due: number; chain: number}>();
   if (!e) throw new Bad("Question not found.", 404);
   const q: D1PreparedStatement[] = [];
   if (typeof b.featured === "boolean") q.push(db.prepare("UPDATE events SET featured=? WHERE id=?").bind(+b.featured, id));
@@ -158,14 +173,17 @@ export async function editEvent(db: D1Database, who: Staff, id: number, b: Recor
   if (b.closesAt !== undefined || b.due !== undefined) {
     const t = now(), due = Number(b.due) || 0, closes = b.closesAt === undefined ? e.closes_at : Number(b.closesAt), moved = closes !== e.closes_at;
     if (e.done) throw new Bad("This question already has a result.");
-    if (moved && e.closes_at <= t) throw new Bad("Trading has closed, so the closing time can't change any more.");
-    if (moved && e.chain) throw new Bad("This one is open in USDC. Its closing time is written in the contract and can't change. You can still change when the result is expected.");
+    if (moved && e.closes_at <= t) {
+      if (!who.owner) throw new Bad("Trading has closed. Only the owner can open it again.", 403);
+      if (await db.prepare("SELECT 1 FROM votes WHERE event_id=? LIMIT 1").bind(id).first()) throw new Bad("Someone already chose a result, so this can't be opened again.");
+    }
+    if (moved && e.chain) throw new Bad("This one is open in USDC, where the contract holds the closing time. You can still change when the result is expected.");
     if (moved) dates(closes, due, t); else dueAfter(closes, due);
-    // Every state question at once, or none: one that is open in USDC or already closed keeps its own time and stops the change.
-    if (b.states === true && e.state) {
-      if (moved && await db.prepare("SELECT 1 FROM events WHERE state<>'' AND done=0 AND (closes_at<=? OR id IN (SELECT event_id FROM markets WHERE chain_no IS NOT NULL)) LIMIT 1").bind(t).first()) throw new Bad("Some state questions have closed or are open in USDC. Change the others one by one.");
-      q.push(moved ? db.prepare("UPDATE events SET closes_at=?, due=? WHERE state<>'' AND done=0").bind(closes, due) : db.prepare("UPDATE events SET due=? WHERE state<>'' AND done=0 AND closes_at<=?").bind(due, due || 1e12));
-    } else q.push(db.prepare("UPDATE events SET closes_at=?, due=? WHERE id=?").bind(closes, due, id));
+    // A postponed election moves every question that was going to close at the same moment. The others keep their own distance to the result.
+    if (b.group === true)
+      q.push(db.prepare(`UPDATE events SET closes_at=?1, due=CASE WHEN due=0 THEN 0 WHEN due=?2 THEN ?3 ELSE due+?1-?4 END WHERE closes_at=?4 AND done=0 AND id<>?5
+        AND id NOT IN (SELECT event_id FROM votes) AND id NOT IN (SELECT event_id FROM markets WHERE chain_no IS NOT NULL)`).bind(closes, e.due, due, e.closes_at, id));
+    q.push(db.prepare("UPDATE events SET closes_at=?, due=? WHERE id=?").bind(closes, due, id));
   }
   if (b.close === true) {
     if (e.chain) throw new Bad("This one is open in USDC. Close it on Base and the points side follows.");

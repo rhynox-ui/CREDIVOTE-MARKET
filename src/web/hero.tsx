@@ -1,7 +1,7 @@
 // The swipe row at the top of the home page: the banners staff write in Staff, Home page, then the top questions.
 import {useEffect, useRef, useState, type ReactNode} from "react";
 import type {Banner, EventView} from "../shared/types.ts";
-import {VOTING} from "../shared/types.ts";
+import {governorOf, VOTING} from "../shared/types.ts";
 import {api, date, pct, type EventPage} from "./api.ts";
 import {Ico, Chart, COLORS, isOpen, Link, money, useApp, useLoad, view} from "./ui.tsx";
 
@@ -53,7 +53,7 @@ function Spot({e, wide, near}: {e: EventView; wide: boolean; near: boolean}) {
 
 export function Deck() {
   const {front, events, mode, config} = useApp(), wide = useWide(), box = useRef<HTMLUListElement>(null), [at, setAt] = useState(0), [ends, setEnds] = useState(0), [stop, setStop] = useState(false);
-  const top = events.filter((e) => isOpen(e) && !e.state && (mode === "points" || e.markets.some((m) => m.chain))).sort((a, b) => +b.featured - +a.featured || view(b, mode).volume - view(a, mode).volume).slice(0, 6);
+  const top = events.filter((e) => isOpen(e) && !e.state && !(governorOf(e.title) && !view(e, mode).volume) && (mode === "points" || e.markets.some((m) => m.chain))).sort((a, b) => +b.featured - +a.featured || view(b, mode).volume - view(a, mode).volume).slice(0, 6);
   const day = front.count ?? (config.focus !== "all" ? {title: "Presidential election day", at: VOTING} : null), count = day && day.at * 1000 > Date.now() ? day : null;
   const slides: {k: string; name: string; el: (near: boolean) => ReactNode}[] = [...front.banners.map((b, i) => ({k: `b${i}`, name: b.title, el: () => <BannerCard b={b} />})), ...(count ? [{k: "count", name: count.title, el: () => <Countdown {...count} />}] : []), ...top.map((e) => ({k: `q${e.id}`, name: e.title, el: (near: boolean) => <Spot e={e} wide={wide} near={near} />}))];
   const side = (i: number, back: boolean) => slides[i] ? <button className="side" onClick={() => show(i)} aria-label={`${back ? "Previous" : "Next"}: ${slides[i].name}`}>{back && <i>‹</i>}<span>{slides[i].name}</span>{!back && <i>›</i>}</button> : <span className="side" />;

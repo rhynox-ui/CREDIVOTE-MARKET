@@ -43,6 +43,10 @@ export const VOTING = Date.UTC(2027, 0, 16, 7) / 1000;
 export const DECLARED = Date.UTC(2027, 0, 20, 22, 59) / 1000;
 /** From INEC's final list. Everyone else on the ballot is covered by "Another candidate". */
 export const CANDIDATES = ["Bola Tinubu (APC)", "Atiku Abubakar (ADC)", "Peter Obi (NDC)", "Seyi Makinde (APM)", "Sandy Onor (PDP)"];
+/** The other tickets on INEC's final list of 12 September 2026. */
+export const OTHERS = ["Adewole Adebayo (SDP)", "Omoyele Sowore (AAC)", "Donald Duke (PRP)", "Sunday Okereke (LP)", "Rufai Omo-Aje (AA)", "Aliyu Abbas-Bin (ADP)", "Kabiru Yusuf (APP)", "Sunday Adenuga (BP)", "Moses Adebisi (DLA)", "Ada Okwori (NDP)", "Nkem Okereke (NRM)", "Peter Ada Agada (YPP)", "Daniel Nwanyanwu (ZLP)"];
+/** The photo of an answer, by its name in small letters. One photo serves every question with that answer. */
+export type Faces = Record<string, {image: string; credit: string; link: string}>;
 export const COURT = "Later court cases, tribunals or protests don't change the result. If INEC cancels the election or declares nobody within 30 days of voting, the question is void.";
 const place = (state: string) => (state === "FCT Abuja" ? "the FCT (Abuja)" : `${state} State`);
 /** The presidential vote inside one state. "Most votes" there says nothing about who becomes president. */
@@ -51,6 +55,17 @@ export const stateQuestion = (state: string) => ({
   rules: `This is about the presidential election only. The answer is the candidate with the most valid votes in ${place(state)}, in the state result INEC announces for the first round of the 2027 presidential election. It doesn't matter who wins the whole country. If two candidates tie for first place, or INEC announces no result for ${place(state)}, the question is void. ${COURT}`,
   source: "INEC's state result for the presidential election (inecnigeria.org)", keywords: "",
 });
+
+// States that vote for a governor on 6 February 2027.
+export const GOVERNORS = STATES.filter((s) => !["Anambra", "Bayelsa", "Edo", "Ekiti", "FCT Abuja", "Imo", "Kogi", "Ondo", "Osun"].includes(s));
+export const GUBER = Date.UTC(2027, 1, 6, 7) / 1000;
+export const governorQuestion = (state: string) => ({
+  title: `Which party will win the 2027 ${state} governorship election?`, icon: "🏛️", answers: ["APC", "ADC", "PDP", "NDC", "Another party"],
+  rules: `The winner is the party of the candidate INEC officially declares and returns as Governor of ${state} State in the 2027 election. If there is a rerun or run-off, the final declaration counts. ${COURT}`,
+  source: "INEC's official declaration (inecnigeria.org)", keywords: `${state} governor, ${state} governorship, ${state} guber`,
+});
+/** The state a governor question is about, or empty. */
+export const governorOf = (title: string) => /^Which party will win the 2027 (.+) governorship election\?$/.exec(title)?.[1] ?? "";
 
 /** How far the public source code of one contract is. `scan`: passed on to Basescan. */
 export interface Source { ok: boolean; job: string; scan: string; err: string }

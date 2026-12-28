@@ -11,7 +11,9 @@ import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
 import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
 import {settle, dayStart, saveDay} from "../src/worker/points.ts";
-import {CANDIDATES, DECLARED, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
+import {editEvent, faces} from "../src/worker/staff.ts";
+import {ELECTION} from "../src/shared/questions.ts";
+import {CANDIDATES, DECLARED, governorOf, GUBER, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
 
 const RULES = "Yes if INEC officially declares it. Later court cases don't change the result.";
@@ -635,18 +637,22 @@ test("dates: staff can move them while trading is open, and the result is expect
   assert.equal((await x.call("staff/edit", {id, closesAt: t + 7 * day, due: 0}, boss)).status, 400);
   await x.db.prepare("UPDATE markets SET chain_no=NULL WHERE event_id=?").bind(id).run();
   await x.call("staff/edit", {id, close: true}, boss);
+  // Voting was postponed after trading closed: the owner can open it again, unless a result was chosen.
+  await x.call("staff/edit", {id, closesAt: t + 7 * day, due: t + 8 * day}, boss);
+  assert.deepEqual(await ev(id), [t + 7 * day, t + 8 * day]);
+  await x.call("staff/edit", {id, close: true}, boss);
+  await x.db.prepare("INSERT INTO votes VALUES(?,?,?,?)").bind(id, "0x1", "yes", t).run();
   assert.equal((await x.call("staff/edit", {id, closesAt: t + 7 * day, due: 0}, boss)).status, 400);
-  await x.call("staff/edit", {id, due: t + 8 * day}, boss);
-  assert.equal((await ev(id))[1], t + 8 * day);
+  await assert.rejects(editEvent(x.db, {address: "0x2", name: "", creator: true, approver: false, owner: false} as never, id, {closesAt: t + 7 * day}), /Only the owner/);
   // All state questions together, and no other question.
   await x.call("staff/states", {}, boss);
   const st = async () => (await x.db.prepare("SELECT DISTINCT closes_at c, due d FROM events WHERE state<>''").all<{c: number; d: number}>()).results.map((r) => [r.c, r.d]);
   assert.deepEqual(await st(), [[VOTING, DECLARED]]);
   assert.ok(DECLARED > VOTING + 4 * day);
   const one = (await x.db.prepare("SELECT id FROM events WHERE state='Lagos'").first<{id: number}>())!.id;
-  await x.call("staff/edit", {id: one, closesAt: VOTING + day, due: DECLARED + day, states: true}, boss);
-  assert.deepEqual(await st(), [[VOTING + day, DECLARED + day]]);
-  await x.call("staff/edit", {id: one, closesAt: VOTING, due: DECLARED, states: false}, boss);
+  await x.call("staff/edit", {id: one, closesAt: VOTING + day, due: DECLARED + 2 * day, group: true}, boss);
+  assert.deepEqual(await st(), [[VOTING + day, DECLARED + 2 * day]]);
+  await x.call("staff/edit", {id: one, closesAt: VOTING, due: DECLARED}, boss);
   assert.equal((await st()).length, 2);
   assert.equal((await ev(id))[1], t + 8 * day);
 });
@@ -659,4 +665,38 @@ test("dates: state questions opened before the result date existed get it once",
   const db = new Proxy(x.db, {get: (o, k) => { const v = Reflect.get(o, k); return typeof v === "function" ? v.bind(o) : v; }});
   await ensureTables(db);
   assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM events WHERE due=?").bind(DECLARED).first<{n: number}>())!.n, 37);
+});
+
+test("the ready election questions are all accepted by the same checks as a hand-written one", async () => {
+  const x = await app(), boss = await x.boss;
+  await x.call("staff/states", {}, boss);
+  for (const q of ELECTION) assert.ok((await x.call("staff/create", {...q, sure: true}, boss)).id, q.title);
+  assert.equal(ELECTION.filter((q) => governorOf(q.title)).length, 28);
+  const h = await x.call("home"), top = h.events.find((e: EventView) => /Who will win the 2027 presidential/.test(e.title)) as EventView;
+  assert.equal(h.events.length, 37 + ELECTION.length);
+  assert.equal(top.markets.length, 19);
+  assert.ok(Math.abs(top.markets.reduce((a, m) => a + m.p, 0) - 1) < 0.01);
+  assert.ok(h.events.every((e: EventView) => e.due > e.closesAt));
+  // INEC postpones the election by five weeks: one change moves all questions about that voting day, and no governor question.
+  const shift = 35 * 86400, senate = h.events.find((e: EventView) => /seats in the Senate/.test(e.title)) as EventView;
+  await x.call("staff/edit", {id: top.id, closesAt: VOTING + shift, due: DECLARED + shift, group: true}, boss);
+  const after = (await x.call("home")).events as EventView[];
+  assert.equal(after.filter((e) => e.closesAt === VOTING + shift).length, h.events.length - 30);
+  assert.equal(after.find((e) => e.id === senate.id)!.due, senate.due + shift);
+  assert.equal(after.filter((e) => e.closesAt === GUBER).length, 30);
+});
+
+test("photos of answers: staff only, one for every question with that answer, with the photographer's name", async () => {
+  const x = await app(), boss = await x.boss, jpg = "data:image/jpeg;base64,/9j/" + "A".repeat(200), label = "Peter Obi (NDC)";
+  assert.equal((await x.call("staff/face", {label, photo: jpg})).status, 401);
+  assert.equal((await x.call("staff/face", {label, photo: "data:image/svg+xml;base64,AAAA"}, boss)).status, 400);
+  assert.equal((await x.call("staff/face", {label, photo: jpg, link: "javascript:alert(1)"}, boss)).status, 400);
+  await x.call("staff/face", {label, photo: jpg, credit: "A. Name, CC BY 4.0"}, boss);
+  const f = await faces(x.db);
+  assert.deepEqual([Object.keys(f), f["peter obi (ndc)"]!.credit], [["peter obi (ndc)"], "A. Name, CC BY 4.0"]);
+  await x.call("staff/face", {label, photo: jpg}, boss);
+  assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM photos").first<{n: number}>())!.n, 1);
+  await x.call("staff/face", {label, photo: ""}, boss);
+  assert.deepEqual(await faces(x.db), {});
+  assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM photos").first<{n: number}>())!.n, 0);
 });

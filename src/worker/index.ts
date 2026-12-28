@@ -75,13 +75,13 @@ async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
   const s = await settings(db), only = s.focus !== "all";
-  const [stats, list, stories] = await Promise.all([homeStats(db), only ? events(db, "e.hidden=0 AND e.category='Politics'") : events(db), only ? voteNews(db, 12) : news(db, mixed(3), 30)]);
-  const v = {front: staff.frontOf(s.front, s.focus), stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
+  const [faces, stats, list, stories] = await Promise.all([staff.faces(db), homeStats(db), only ? events(db, "e.hidden=0 AND e.category='Politics'") : events(db), only ? voteNews(db, 12) : news(db, mixed(3), 30)]);
+  const v = {front: staff.frontOf(s.front, s.focus), faces, stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
   front = {db, at: Date.now(), v};
   return v;
 }
 interface Kept { at: number; v: object; s: Settings }
-const KEPT = "https://kept.credivote/home3";
+const KEPT = "https://kept.credivote/home4";
 /** The home page's content for the first view, from Cloudflare's nearest cache. An older copy is given at once and renewed behind it; the page asks for the newest numbers itself right after. */
 async function first(env: Env, later: (p: Promise<unknown>) => void): Promise<Kept> {
   const cache = typeof caches === "undefined" ? null : (caches as unknown as {default: Cache}).default;
@@ -107,7 +107,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     if (env.LIMITER && !(await env.LIMITER.limit({key: ip})).success) throw new Bad("Slow down a little and try again.", 429);
     // Only staff may send something as big as a photo.
     const big = Number(req.headers.get("content-length") ?? 0) > 20_000;
-    if (big && !(/^staff\/(create|edit)$/.test(path) && Number(req.headers.get("content-length")) < staff.PHOTO + 20_000 && await staff.staff(env, req.headers.get("x-staff"), "creator"))) throw new Bad("Too long.");
+    if (big && !(/^staff\/(create|edit|face)$/.test(path) && Number(req.headers.get("content-length")) < staff.PHOTO + 20_000 && await staff.staff(env, req.headers.get("x-staff"), "creator"))) throw new Bad("Too long.");
     b = await req.json<Record<string, unknown>>().catch(() => ({}));
     if (!b || typeof b !== "object" || Array.isArray(b)) throw new Bad("Bad request.");
   } else if (req.method !== "GET") throw new Bad("Not found.", 404);
@@ -143,6 +143,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
       return {staff: s, events: ev, votes: votes.results, settings: set, news: nw, feeds: FEEDS.map((f) => ({name: f.name, v: seen.get(f.name) ?? ""}))};
     }
     case "POST staff/create": return staff.createEvent(db, await who("creator"), b);
+    case "POST staff/face": await staff.saveFace(db, await who("creator"), b); return {ok: true};
     case "POST staff/states": return staff.createStates(db, await who("creator"));
     case "POST staff/edit": { const s = await who("creator"); if (b.featured !== undefined && !s.owner) throw new Bad("Only the owner can feature a question.", 403); await staff.editEvent(db, s, Number(b.id), b); return {ok: true}; }
     case "POST staff/link": { const s = await who("creator"), set = await settings(db); if (!set.contract) throw new Bad("Deploy the contract first."); await link(db, reader(env, set), Number(b.event), Array.isArray(b.ids) ? b.ids.map(Number) : []); await staff.note(db, s, `Opened in USDC: question ${b.event}`).run(); return {ok: true}; }

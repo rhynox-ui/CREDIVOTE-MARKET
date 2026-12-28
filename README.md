@@ -70,3 +70,11 @@ cd contracts && npm install && npm test   # needs CredivoteMarket.sol, which is 
 The home banner uses art supplied by the project owner. The state map is simplified from [svg-maps](https://github.com/VictorCazanave/svg-maps) (CC BY 4.0).
 
 News pictures load from the publishers. `contracts/vendor/ConditionalTokens.json` is the build Gnosis published (LGPL-3.0, licence beside it).
+
+## Photos of candidates
+
+Files in `public/faces` come from Wikimedia Commons and are cropped. Staff can replace them in Staff, Questions, "Photos of the answers".
+
+- `tinubu.webp`: [Nosa Asemota](https://commons.wikimedia.org/wiki/File:Bola_Tinubu_portrait_(cropped).jpg), CC BY-SA 4.0
+- `atiku.webp`: [Etauso](https://commons.wikimedia.org/wiki/File:Atiku_Abubakar_2023.jpg), CC0
+- `obi.webp`: [Dgr8Josh](https://commons.wikimedia.org/wiki/File:H.E._Peter_Obi_(cropped).jpg), CC BY 4.0

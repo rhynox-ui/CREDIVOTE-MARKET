@@ -2,6 +2,8 @@ export interface Env { DB: D1Database; ASSETS: Fetcher; LIMITER?: RateLimit; OWN
 import {DECLARED} from "../shared/types.ts";
 
 const TABLES = [
+  // Photos of answers. `label` is the answer in small letters.
+  `CREATE TABLE IF NOT EXISTS faces(label TEXT PRIMARY KEY, image TEXT NOT NULL, credit TEXT NOT NULL DEFAULT '', link TEXT NOT NULL DEFAULT '')`,
   // Photos staff add to questions, already made small in the browser. As base64 text.
   `CREATE TABLE IF NOT EXISTS photos(id TEXT PRIMARY KEY, type TEXT NOT NULL, data TEXT NOT NULL, at INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, token TEXT NOT NULL UNIQUE, balance INTEGER NOT NULL CHECK(balance>=0), granted INTEGER NOT NULL, daily_at INTEGER NOT NULL DEFAULT 0, ip TEXT, created_at INTEGER NOT NULL)`,
