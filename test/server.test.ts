@@ -548,3 +548,16 @@ test("one question can be paused: buying stops, selling works, and it can be res
   await x.call("staff/settings", {paused: "0"}, x.boss);
   assert.equal((await o(true, 50e6)).status, 200);
 });
+
+test("every page asks for the newest file, never the copy kept for its own address", async () => {
+  const x = await app(), asked: string[] = [];
+  const env = {...x.env, ASSETS: {fetch: async (r: Request) => { asked.push(new URL(r.url).pathname + new URL(r.url).search.replace(/\d+/, "N")); return new Response("<html><head><title>x</title></head><body></body></html>", {headers: {"content-type": "text/html"}}); }}} as never;
+  for (const p of ["/", "/staff", "/news", "/docs/fees", "/q/5"]) {
+    const r = await worker.fetch(new Request(`https://x.test${p}`) as never, env);
+    await r.text(); assert.equal(r.headers.get("cache-control"), "no-cache", p);
+  }
+  assert.deepEqual(asked, Array(5).fill("/?m=N"));
+  // A script that isn't there is an error nobody keeps, never the page under the script's name.
+  const gone = await worker.fetch(new Request("https://x.test/assets/index-old.js") as never, env);
+  assert.deepEqual([gone.status, gone.headers.get("cache-control")], [404, "no-store"]);
+});

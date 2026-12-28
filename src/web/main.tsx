@@ -1,6 +1,6 @@
 import "@fontsource-variable/montserrat";
 import "@fontsource-variable/figtree";
-import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from "react";
+import {Component, lazy, type ReactNode, Suspense, useCallback, useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, pts, store, type Home as Data, type Me} from "./api.ts";
 import {ActivityPage, Home, Leaders, NewsPage, Portfolio, ProfilePage, Question, Terms} from "./pages.tsx";
@@ -36,6 +36,30 @@ const lastTime = (): Data | null => { try { const x = JSON.parse(store.get("cv.h
 const parsed = () => new Promise<void>((done) => (document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", () => done(), {once: true}) : done()));
 let first: Data | null = null, shell = "";
 
+/** If a part of the site can't be loaded or breaks, say so with a way out. Never a blank page. */
+class Safe extends Component<{children: ReactNode}, {bad: boolean}> {
+  state = {bad: false};
+  static getDerivedStateFromError() { return {bad: true}; }
+  componentDidCatch(e: unknown) { console.error(e); }
+  render() { return this.state.bad ? <div className="oops"><h1>This page didn't load</h1><p>Check your connection, then refresh.</p><button className="btn main" onClick={() => location.reload()}>Refresh</button></div> : this.props.children; }
+}
+/** Wallet browsers keep a page open for days. When someone comes back to it, see if there is a newer one. */
+function Newer() {
+  const [yes, setYes] = useState(false);
+  useEffect(() => {
+    let last = Date.now();
+    const look = async () => {
+      if (document.hidden || Date.now() - last < 60_000) return;
+      last = Date.now();
+      const now = /assets\/index-[\w-]+\.js/.exec(await fetch("/", {cache: "no-store"}).then((r) => r.text(), () => ""))?.[0];
+      if (now && !BUILD.includes(now)) setYes(true);
+    };
+    const t = setInterval(() => void look(), 300_000), f = () => void look();
+    document.addEventListener("visibilitychange", f);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", f); };
+  }, []);
+  return yes ? <button className="newer" onClick={() => location.reload()}>A new version is ready. <b>Refresh</b></button> : null;
+}
 function Root() {
   const home = useLoad(() => api<Data>("home"), [], 30_000, first), [me, setMe] = useState<Me | null>(null), [url, setUrl] = useState(location.pathname + location.search);
   const [saved, setSaved] = useState<Mode>(store.get("cv.mode") === "usdc" ? "usdc" : "points"), [sheet, ask] = useState<Ask>(null), [saved_, setMine] = useState<number[]>(() => { try { const x = JSON.parse(store.get("cv.saved") ?? "[]"); return Array.isArray(x) ? x.filter(Number.isInteger) : []; } catch { return []; } }), [msg, setMsg] = useState<{t: string; bad?: boolean} | null>(null), [wallet, setWallet] = useState<string | null>(connected());
@@ -82,10 +106,11 @@ function Root() {
         {!me && <button className="btn line free" onClick={() => ask("join")}>Join free</button>}
         {(!me?.wallet || (mode === "usdc" && !wallet)) && <button className="btn main" onClick={() => ask("wallet")}>Connect<span className="long">&nbsp;wallet</span></button>}
         <button className="tool up-top" aria-label="Menu" onClick={() => ask("menu")}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button></div></header>
-    <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/elections" ? <ElectionsPage /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/wallet" ? <Suspense fallback={<p className="empty">Loading…</p>}><Purse key={wallet} /></Suspense> : path === "/how" || /^\/docs(\/|$)/.test(path) ? <Suspense fallback={<p className="empty">Loading…</p>}><Docs /></Suspense> : u ? <ProfilePage key={u[1]} id={Number(u[1])} /> : path === "/activity" ? <ActivityPage /> : path === "/terms" ? <Terms /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
+    <main><Safe key={path}>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/elections" ? <ElectionsPage /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/wallet" ? <Suspense fallback={<p className="empty">Loading…</p>}><Purse key={wallet} /></Suspense> : path === "/how" || /^\/docs(\/|$)/.test(path) ? <Suspense fallback={<p className="empty">Loading…</p>}><Docs /></Suspense> : u ? <ProfilePage key={u[1]} id={Number(u[1])} /> : path === "/activity" ? <ActivityPage /> : path === "/terms" ? <Terms /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</Safe></main>
     <footer className="foot"><div className="cols"><div><div className="brand"><Logo /><VoteClock /></div><p>{app.config.focus === "all" ? "Nigeria's prediction market." : "The prediction market for Nigeria's 2027 elections."} Prices show what traders think. They are not a poll, a vote or an official result, and we are not connected to INEC or any party.</p></div>
       {([["Markets", app.config.focus === "all" ? [["/", "All questions"], ["/news", "News"], ["/activity", "Live activity"], ["/elections", "2027 elections"]] : [["/", "President 2027"], ["/states", "States"], ["/candidates", "Candidates"], ["/news", "Election news"]]], ["Learn", [["/docs/start", "How it works"], ["/docs", "Full guide"], ["/docs/fees", "Fees"], ["/docs/results", "Results"], ["/docs/contracts", "Smart contracts"]]], ["Help", [["/docs/help", "Problems and answers"], ["/docs/safety", "Safety and risks"], ["/terms", "Terms and privacy"]]]] as [string, [string, string][]][]).map(([h, l]) => <nav key={h} aria-label={h}><h3>{h}</h3>{l.map(([to, t]) => <Link key={to} to={to}>{t}</Link>)}{h === "Help" && <a href="https://x.com/Creditvote" target="_blank" rel="noopener noreferrer">@Creditvote on X</a>}</nav>)}</div>
       <p className="fine"><span>18+ only. Free points have no money value.</span><span>Map: <a href="https://github.com/VictorCazanave/svg-maps" target="_blank" rel="noopener noreferrer">svg-maps</a>, CC BY 4.0, simplified.</span></p></footer>
+    <Newer />
     <nav className="bottom">{([nav[0], nav[1], "search", nav[5], "menu"] as const).map((x) => { const [to, t, d] = x === "search" ? ["", "Search", "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5"] : x === "menu" ? ["", "Menu", "M4 7h16M4 12h16M4 17h16"] : x, i = <><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d={d} /></svg>{t}</>;
       return typeof x === "string" ? <button key={t} onClick={() => ask(x)}>{i}</button> : <Link key={t} to={to} className={path === to ? "on" : ""}>{i}</Link>; })}</nav>
     {sheet === "join" && <Join close={() => ask((x) => x === "join" ? null : x)} setMe={setMe} start={app.config.start} />}{sheet === "wallet" && <WalletSheet close={() => ask((x) => x === "wallet" ? null : x)} />}{sheet === "account" && <AccountSheet close={() => ask((x) => x === "account" ? null : x)} />}{sheet === "search" && <Search close={() => ask(null)} />}
@@ -98,7 +123,7 @@ if (location.hostname.startsWith("www.")) location.replace(location.href.replace
 else {
   // A page left open during an update asks for files that no longer exist: a fresh page has the new ones.
   addEventListener("vite:preloadError", () => { if (Date.now() - Number(store.get("cv.again")) > 60_000) { store.set("cv.again", String(Date.now())); location.reload(); } });
-  const open = () => { const root = document.getElementById("root")!; shell = root.innerHTML; createRoot(root).render(<Root />); };
+  const open = () => { const root = document.getElementById("root")!; shell = root.innerHTML; createRoot(root).render(<Safe><Root /></Safe>); };
   first = inPage() ?? lastTime();
   if (first && document.getElementById("root")) open();
   else void parsed().then(() => { first = inPage(); open(); });

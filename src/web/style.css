@@ -100,3 +100,7 @@ main>section.market{margin-top:22px}.market>.h h2{font-size:1.45rem;font-weight:
 .dev .big{font:700 1.6rem Montserrat,sans-serif}
 .dev .chips{margin-top:12px}
 .dev{grid-template-columns:minmax(0,1fr)}.dev .warn li{list-style:disc;margin-left:20px}
+.newer{position:fixed;left:50%;translate:-50% 0;top:76px;z-index:30;max-width:calc(100vw - 32px);background:var(--deep);color:#fff;border-radius:999px;padding:12px 20px;box-shadow:0 6px 24px #0003}.newer b{text-decoration:underline}
+.oops{text-align:center;padding:18vh 20px;display:grid;gap:12px;justify-items:center}
+.form,.note,.desk>li{grid-template-columns:minmax(0,1fr)}.form>*{min-width:0}.form .btn{white-space:normal;max-width:100%}
+@media(max-width:340px){.btn{white-space:normal;max-width:100%}}

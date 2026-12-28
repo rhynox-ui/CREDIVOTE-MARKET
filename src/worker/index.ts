@@ -206,7 +206,11 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith("/api/")) {
-      const r = await env.ASSETS.fetch(req);
+      // Every page is the same file. Cloudflare keeps a copy of it for each address and can go on giving out the one from before
+      // an update, so ask for it by one address that is new each minute.
+      const file = /\.\w+$/.test(url.pathname) || req.method !== "GET", r = await env.ASSETS.fetch(file ? req : new Request(`${url.origin}/?m=${Math.floor(Date.now() / 60_000)}`) as unknown as typeof req);
+      // A file that isn't here (yet) must say so. Otherwise a phone keeps the page itself as that script, for a year, and stays blank.
+      if (file && r.headers.get("content-type")?.includes("text/html")) return new Response("Not found", {status: 404, headers: {"cache-control": "no-store"}});
       if (!r.headers.get("content-type")?.includes("text/html") || req.method !== "GET" || r.status !== 200) return r;
       const page = await r.text(), headers = new Headers(r.headers);
       headers.delete("etag"); headers.delete("content-length");
