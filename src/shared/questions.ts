@@ -32,4 +32,5 @@ export const PHOTOS = [
   {label: "bola tinubu (apc)", image: "/faces/tinubu.webp", credit: "Nosa Asemota (CC BY-SA 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Bola_Tinubu_portrait_(cropped).jpg"},
   {label: "atiku abubakar (adc)", image: "/faces/atiku.webp", credit: "Etauso (CC0)", link: "https://commons.wikimedia.org/wiki/File:Atiku_Abubakar_2023.jpg"},
   {label: "peter obi (ndc)", image: "/faces/obi.webp", credit: "Dgr8Josh (CC BY 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:H.E._Peter_Obi_(cropped).jpg"},
+  {label: "omoyele sowore (aac)", image: "/faces/sowore.webp", credit: "Mohamed Nanabhay (CC BY 2.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Omoyele_Sowore_(29682338514).jpg"},
 ];

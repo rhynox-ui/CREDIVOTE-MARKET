@@ -78,3 +78,4 @@ Files in `public/faces` come from Wikimedia Commons and are cropped. Staff can r
 - `tinubu.webp`: [Nosa Asemota](https://commons.wikimedia.org/wiki/File:Bola_Tinubu_portrait_(cropped).jpg), CC BY-SA 4.0
 - `atiku.webp`: [Etauso](https://commons.wikimedia.org/wiki/File:Atiku_Abubakar_2023.jpg), CC0
 - `obi.webp`: [Dgr8Josh](https://commons.wikimedia.org/wiki/File:H.E._Peter_Obi_(cropped).jpg), CC BY 4.0
+- `sowore.webp`: [Mohamed Nanabhay](https://commons.wikimedia.org/wiki/File:Omoyele_Sowore_(29682338514).jpg), CC BY 2.0, 2016
