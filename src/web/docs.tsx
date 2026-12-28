@@ -95,6 +95,9 @@ const Results = () => <><p className="lead-p">What happens between the last trad
   <H>USDC</H>
   <ol><li>Trading closes at the time written in the contract.</li><li><b>The owner of the market gives the result.</b> It is a public transaction from the owner's wallet.</li><li><b>24 hours to object.</b> Nothing is paid yet, and anyone can challenge the result.</li><li><b>Collect.</b> Winners tap Collect in Portfolio and the USDC arrives in the same transaction. There is no deadline for collecting.</li></ol>
   <p>If a question is open with both USDC and points, the points side copies the result from Base.</p>
+  <H>When does the result come?</H>
+  <p>Not when trading closes. An election question stops trading as voting starts, and INEC needs days to count. It declared the president four days after voting in both 2019 and 2023. The question page shows the date we expect. It is an estimate: the result is given when the source publishes it, whether that is earlier or later.</p>
+  <p>On a free points question, the closing time can be moved while trading is still open, for example if INEC moves the election. On a USDC question it is written in the contract: it can be closed early, but never made later.</p>
   <H>How to object</H>
   <p>On the question's page, tap <b>Object</b> during the 24 hours and pay the deposit shown there. The question must then be decided again, and the second result is final.</p>
   <Table head={["Second result", "Your deposit"]} rows={[["Different from the first", "Comes back to you. Take it in Portfolio."], ["The same as the first", "Kept, added to the fees"]]} />

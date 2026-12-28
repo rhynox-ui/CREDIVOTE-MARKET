@@ -8,7 +8,7 @@ import * as points from "./points.ts";
 import * as staff from "./staff.ts";
 
 type Req = Request & {cf?: {country?: string}};
-interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; paused: number; keywords: string; state: string; image: string }
+interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; due: number; created_at: number; multi: number; featured: number; hidden: number; done: number; paused: number; keywords: string; state: string; image: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
 const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily), focus: s.focus});
@@ -28,7 +28,7 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
     const mine = (ms!.results as unknown as M[]).filter((m) => m.event_id === e.id);
     const start = mine.length > 1 ? 1 / mine.length : 0.5;
     return {
-      id: e.id, title: e.title, category: e.category, icon: e.icon, rules: e.rules, source: e.source, closesAt: e.closes_at, createdAt: e.created_at,
+      id: e.id, title: e.title, category: e.category, icon: e.icon, rules: e.rules, source: e.source, closesAt: e.closes_at, due: e.due, createdAt: e.created_at,
       multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, paused: !!e.paused, keywords: e.keywords, state: e.state, image: e.image,
       markets: mine.map((m) => {
         const chain = m.chain ? JSON.parse(m.chain) as ChainState : null, p = price(m.y, m.n), cp = chain ? price(chain.yes, chain.no) : null;

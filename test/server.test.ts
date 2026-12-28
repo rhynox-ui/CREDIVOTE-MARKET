@@ -11,7 +11,7 @@ import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
 import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
 import {settle, dayStart, saveDay} from "../src/worker/points.ts";
-import {CANDIDATES, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
+import {CANDIDATES, DECLARED, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
 
 const RULES = "Yes if INEC officially declares it. Later court cases don't change the result.";
@@ -615,4 +615,48 @@ test("photos: staff can add, change and remove one; nothing but a real picture g
   const send = (path: string, h: Record<string, string>) => worker.fetch(new Request(`https://x.test/api/${path}`, {method: "POST", body: "{}", headers: {"content-length": "300000", ...h}}) as never, x.env);
   assert.equal((await send("staff/edit", {})).status, 401);
   assert.equal((await (await send("comment", boss)).json() as {error: string}).error, "Too long.");
+});
+
+test("dates: staff can move them while trading is open, and the result is expected after voting day", async () => {
+  const x = await app(), boss = await x.boss, t = now(), day = 86400;
+  const ev = async (id: number) => { const {event: e} = await x.call(`event/${id}?range=all&real=0`); return [e.closesAt, e.due]; };
+  const make = (title: string, closesAt: number, due?: number) => x.call("staff/create", {title, rules: RULES, source: "INEC", category: "Politics", closesAt, due}, boss);
+  assert.equal((await make("Will the result come before the vote?", t + 5 * day, t + 4 * day)).status, 400);
+  const {id} = await make("Will the dates of this question move?", t + 5 * day, t + 9 * day);
+  assert.deepEqual(await ev(id), [t + 5 * day, t + 9 * day]);
+  assert.equal((await x.call("staff/edit", {id, closesAt: t + 6 * day, due: t + 10 * day})).status, 401);
+  await x.call("staff/edit", {id, closesAt: t + 6 * day, due: t + 10 * day}, boss);
+  assert.deepEqual(await ev(id), [t + 6 * day, t + 10 * day]);
+  for (const bad of [{closesAt: t - 5, due: 0}, {closesAt: t + 11 * day, due: t + 10 * day}, {closesAt: "soon"}, {due: t + 5 * day}]) assert.equal((await x.call("staff/edit", {id, ...bad}, boss)).status, 400, JSON.stringify(bad));
+  await x.call("staff/edit", {id, due: 0}, boss);
+  assert.deepEqual(await ev(id), [t + 6 * day, 0]);
+  // Open in USDC: the contract holds the closing time. Closed: it can't come back to life.
+  await x.db.prepare("UPDATE markets SET chain_no=1 WHERE event_id=?").bind(id).run();
+  assert.equal((await x.call("staff/edit", {id, closesAt: t + 7 * day, due: 0}, boss)).status, 400);
+  await x.db.prepare("UPDATE markets SET chain_no=NULL WHERE event_id=?").bind(id).run();
+  await x.call("staff/edit", {id, close: true}, boss);
+  assert.equal((await x.call("staff/edit", {id, closesAt: t + 7 * day, due: 0}, boss)).status, 400);
+  await x.call("staff/edit", {id, due: t + 8 * day}, boss);
+  assert.equal((await ev(id))[1], t + 8 * day);
+  // All state questions together, and no other question.
+  await x.call("staff/states", {}, boss);
+  const st = async () => (await x.db.prepare("SELECT DISTINCT closes_at c, due d FROM events WHERE state<>''").all<{c: number; d: number}>()).results.map((r) => [r.c, r.d]);
+  assert.deepEqual(await st(), [[VOTING, DECLARED]]);
+  assert.ok(DECLARED > VOTING + 4 * day);
+  const one = (await x.db.prepare("SELECT id FROM events WHERE state='Lagos'").first<{id: number}>())!.id;
+  await x.call("staff/edit", {id: one, closesAt: VOTING + day, due: DECLARED + day, states: true}, boss);
+  assert.deepEqual(await st(), [[VOTING + day, DECLARED + day]]);
+  await x.call("staff/edit", {id: one, closesAt: VOTING, due: DECLARED, states: false}, boss);
+  assert.equal((await st()).length, 2);
+  assert.equal((await ev(id))[1], t + 8 * day);
+});
+
+test("dates: state questions opened before the result date existed get it once", async () => {
+  const x = await app();
+  await x.call("staff/states", {}, await x.boss);
+  await x.db.prepare("ALTER TABLE events DROP COLUMN due").run();
+  await x.db.prepare("DELETE FROM settings WHERE k='made'").run();
+  const db = new Proxy(x.db, {get: (o, k) => { const v = Reflect.get(o, k); return typeof v === "function" ? v.bind(o) : v; }});
+  await ensureTables(db);
+  assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM events WHERE due=?").bind(DECLARED).first<{n: number}>())!.n, 37);
 });

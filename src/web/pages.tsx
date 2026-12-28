@@ -66,7 +66,7 @@ export function NewsPage() {
 function Steps({e, real}: {e: EventView; real: boolean}) {
   const now = Date.now() / 1000, c = real ? e.markets.map((m) => m.chain).filter((x) => x !== null) : [], closed = e.done || e.closesAt <= now;
   const given = e.done || (c.length > 0 && c.every((x) => x.proposed)), final = e.done || (c.length > 0 && c.every((x) => x.result)), again = c.some((x) => x.round === 1 && !x.result);
-  const steps: [string, string, boolean][] = [["Trading", closed ? "Closed" : `Closes ${date(e.closesAt, true)}`, closed], ["Result checked", given ? "The result was given" : again ? "Someone objected, so it is being decided again" : closed ? "We are checking the source" : "After trading closes", given],
+  const steps: [string, string, boolean][] = [["Trading", closed ? "Closed" : `Closes ${date(e.closesAt, true)}`, closed], ["Result checked", given ? "The result was given" : again ? "Someone objected, so it is being decided again" : e.due > now ? `Expected by ${date(e.due)}` : closed ? "We are checking the source" : "After trading closes", given],
     ...(real ? [["Time to object", final ? "Over" : given ? `Until ${date(Math.max(...c.map((x) => x.readyAt)), true)}` : "24 hours after the result", final] as [string, string, boolean]] : []), ["Paid out", final ? real ? "Winners can collect in Portfolio" : "Winners have been paid" : "Right answers pay 1 each", final]];
   const at = steps.findIndex((x) => !x[2]);
   return <ol className="steps">{steps.map(([t, s, done], i) => <li key={t} className={done ? "done" : i === at ? "now" : ""}><b>{t}</b><small>{s}</small></li>)}</ol>;

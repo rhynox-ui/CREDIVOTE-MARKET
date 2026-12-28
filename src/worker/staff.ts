@@ -2,7 +2,7 @@
 import {alike} from "../shared/same.ts";
 import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
 import {base} from "viem/chains";
-import {CANDIDATES, CATEGORIES, ELECTION_FRONT, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
+import {CANDIDATES, CATEGORIES, DECLARED, ELECTION_FRONT, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
@@ -90,9 +90,9 @@ export async function createStates(db: D1Database, who: Staff) {
   if (VOTING < t + 600) throw new Bad("Voting day has come, so these can't be opened any more.");
   const all = JSON.stringify(STATES.map((state) => ({state, ...stateQuestion(state)})));
   const [made] = await db.batch([
-    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,state)
-      SELECT json_extract(value,'$.title'),'Politics','🗳️',json_extract(value,'$.rules'),json_extract(value,'$.source'),?,1,json_extract(value,'$.keywords'),?,?,json_extract(value,'$.state') FROM json_each(?)
-      WHERE json_extract(value,'$.state') NOT IN (SELECT state FROM events)`).bind(VOTING, who.address, t, all),
+    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,state,due)
+      SELECT json_extract(value,'$.title'),'Politics','🗳️',json_extract(value,'$.rules'),json_extract(value,'$.source'),?,1,json_extract(value,'$.keywords'),?,?,json_extract(value,'$.state'),? FROM json_each(?)
+      WHERE json_extract(value,'$.state') NOT IN (SELECT state FROM events)`).bind(VOTING, who.address, t, DECLARED, all),
     db.prepare("INSERT INTO markets(event_id,label,y,n) SELECT e.id, a.value, ?, ? FROM events e, json_each(?) a WHERE e.state<>'' AND NOT EXISTS (SELECT 1 FROM markets WHERE event_id=e.id) ORDER BY e.id, a.key").bind(y, n, JSON.stringify(answers)),
     db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT m.id,0,?,m.n*1.0/(m.y+m.n) FROM markets m JOIN events e ON e.id=m.event_id WHERE e.state<>'' AND NOT EXISTS (SELECT 1 FROM prices WHERE market_id=m.id)").bind(t),
     note(db, who, "Opened the state questions"),
@@ -100,11 +100,21 @@ export async function createStates(db: D1Database, who: Staff) {
   return {made: made!.meta.changes};
 }
 
+/** Checks the two dates of a question. The result can't be expected before trading closes. */
+function dates(closes: number, due: number, t: number) {
+  if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
+  dueAfter(closes, due);
+}
+function dueAfter(closes: number, due: number) {
+  if (due && (!Number.isSafeInteger(due) || due < closes || due > closes + 2 * 365 * 86400)) throw new Bad("The result can't be expected before trading closes. Change one of the two dates.");
+}
+
 export async function createEvent(db: D1Database, who: Staff, b: Record<string, unknown>) {
   const title = str(b.title, 10, 140, "Question"), rules = str(b.rules, 40, 3000, "Rules"), source = str(b.source, 3, 200, "Where the result comes from");
   const category = b.category as Category, closes = Number(b.closesAt), t = now();
   if (!CATEGORIES.includes(category)) throw new Bad("Pick a category.");
-  if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
+  const due = Number(b.due) || 0;
+  dates(closes, due, t);
   const labels = (Array.isArray(b.answers) ? b.answers : []).map((x) => String(x).trim()).filter(Boolean);
   if (labels.length === 1 || labels.length > 20 || labels.some((l) => l.length > 60) || new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) throw new Bad("Write 2 to 20 different answers, or none for a Yes or No question.");
   // No question twice: every one that is open or still waits for its result is compared.
@@ -114,9 +124,9 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
   const near = b.sure === true ? undefined : live.find((x) => alike(x.title, title) === "near");
   if (near) throw new Bad(`This looks like one that is already posted: "${near.title}"`, 409);
   const pic = photo(db, b.photo), multi = labels.length > 0, {y, n} = await pool(db, labels.length);
-  const e = await db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,image) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11
+  const e = await db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,image,due) SELECT ?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12
     WHERE NOT EXISTS (SELECT 1 FROM events WHERE title=?1 COLLATE NOCASE AND done=0 AND hidden=0) RETURNING id`)
-    .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t, pic.image).first<{id: number}>();
+    .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t, pic.image, due).first<{id: number}>();
   // Two people pressed Publish at the same moment.
   if (!e) throw new Bad("This question is already posted.");
   await db.batch([
@@ -130,7 +140,7 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
 
 /** Only things that don't change what people traded on. */
 export async function editEvent(db: D1Database, who: Staff, id: number, b: Record<string, unknown>) {
-  const e = await db.prepare("SELECT title, closes_at, (SELECT COUNT(*) FROM markets WHERE event_id=events.id AND chain_no IS NOT NULL) chain FROM events WHERE id=?").bind(id).first<{title: string; closes_at: number; chain: number}>();
+  const e = await db.prepare("SELECT title, state, done, closes_at, (SELECT COUNT(*) FROM markets WHERE event_id=events.id AND chain_no IS NOT NULL) chain FROM events WHERE id=?").bind(id).first<{title: string; state: string; done: number; closes_at: number; chain: number}>();
   if (!e) throw new Bad("Question not found.", 404);
   const q: D1PreparedStatement[] = [];
   if (typeof b.featured === "boolean") q.push(db.prepare("UPDATE events SET featured=? WHERE id=?").bind(+b.featured, id));
@@ -145,6 +155,18 @@ export async function editEvent(db: D1Database, who: Staff, id: number, b: Recor
     b = {...b, photo: pic.image ? "new" : "removed"};
   }
   if (typeof b.keywords === "string") q.push(db.prepare("UPDATE events SET keywords=? WHERE id=?").bind(b.keywords.slice(0, 400), id));
+  if (b.closesAt !== undefined || b.due !== undefined) {
+    const t = now(), due = Number(b.due) || 0, closes = b.closesAt === undefined ? e.closes_at : Number(b.closesAt), moved = closes !== e.closes_at;
+    if (e.done) throw new Bad("This question already has a result.");
+    if (moved && e.closes_at <= t) throw new Bad("Trading has closed, so the closing time can't change any more.");
+    if (moved && e.chain) throw new Bad("This one is open in USDC. Its closing time is written in the contract and can't change. You can still change when the result is expected.");
+    if (moved) dates(closes, due, t); else dueAfter(closes, due);
+    // Every state question at once, or none: one that is open in USDC or already closed keeps its own time and stops the change.
+    if (b.states === true && e.state) {
+      if (moved && await db.prepare("SELECT 1 FROM events WHERE state<>'' AND done=0 AND (closes_at<=? OR id IN (SELECT event_id FROM markets WHERE chain_no IS NOT NULL)) LIMIT 1").bind(t).first()) throw new Bad("Some state questions have closed or are open in USDC. Change the others one by one.");
+      q.push(moved ? db.prepare("UPDATE events SET closes_at=?, due=? WHERE state<>'' AND done=0").bind(closes, due) : db.prepare("UPDATE events SET due=? WHERE state<>'' AND done=0 AND closes_at<=?").bind(due, due || 1e12));
+    } else q.push(db.prepare("UPDATE events SET closes_at=?, due=? WHERE id=?").bind(closes, due, id));
+  }
   if (b.close === true) {
     if (e.chain) throw new Bad("This one is open in USDC. Close it on Base and the points side follows.");
     q.push(db.prepare("UPDATE events SET closes_at=MIN(closes_at,?) WHERE id=?").bind(now(), id));

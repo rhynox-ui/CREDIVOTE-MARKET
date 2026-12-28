@@ -1,4 +1,5 @@
 export interface Env { DB: D1Database; ASSETS: Fetcher; LIMITER?: RateLimit; OWNER_WALLET?: string; RPC_URL?: string }
+import {DECLARED} from "../shared/types.ts";
 
 const TABLES = [
   // Photos staff add to questions, already made small in the browser. As base64 text.
@@ -34,7 +35,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, address TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
 
-const ADDED = ["events ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN paused INTEGER NOT NULL DEFAULT 0"];
+const ADDED = ["events ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN paused INTEGER NOT NULL DEFAULT 0", "events ADD COLUMN due INTEGER NOT NULL DEFAULT 0"];
 const ready = new WeakSet<object>();
 export async function ensureTables(db: D1Database) {
   if (ready.has(db)) return;
@@ -44,7 +45,10 @@ export async function ensureTables(db: D1Database) {
   await db.batch(TABLES.map((t) => db.prepare(t)));
   // Added after the first version, so an older database gets it here.
   for (const add of ADDED)
-    await db.prepare(`ALTER TABLE ${add}`).run().catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
+    await db.prepare(`ALTER TABLE ${add}`).run()
+      // The state questions that were already open get the date INEC is expected to give the result.
+      .then(() => add.startsWith("events ADD COLUMN due") ? db.prepare("UPDATE events SET due=? WHERE state<>''").bind(DECLARED).run() : null)
+      .catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
   await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_wallet ON users(wallet) WHERE wallet IS NOT NULL").run();
   await db.prepare("INSERT INTO settings VALUES('made',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(made).run();
   ready.add(db);

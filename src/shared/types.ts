@@ -11,7 +11,7 @@ export interface MarketView {
 }
 export interface EventView {
   id: number; title: string; category: Category; icon: string; rules: string; source: string;
-  closesAt: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean; /** Buying is stopped for now. Selling still works. */ paused: boolean;
+  closesAt: number; /** When the result is expected, or 0. Only information: nothing happens by itself. */ due: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean; /** Buying is stopped for now. Selling still works. */ paused: boolean;
   keywords: string; state: string; /** A photo staff added, or empty. */ image: string; markets: MarketView[];
 }
 export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null; image: string }
@@ -39,6 +39,8 @@ export const refText = (title: string, label: string, rules: string) => `${title
 export const STATES = "Abia,Adamawa,Akwa Ibom,Anambra,Bauchi,Bayelsa,Benue,Borno,Cross River,Delta,Ebonyi,Edo,Ekiti,Enugu,FCT Abuja,Gombe,Imo,Jigawa,Kaduna,Kano,Katsina,Kebbi,Kogi,Kwara,Lagos,Nasarawa,Niger,Ogun,Ondo,Osun,Oyo,Plateau,Rivers,Sokoto,Taraba,Yobe,Zamfara".split(",");
 /** Voting day, 16 January 2027, 8am in Nigeria. Trading on the election stops here. */
 export const VOTING = Date.UTC(2027, 0, 16, 7) / 1000;
+/** INEC took four days to declare a president in 2019 and in 2023. */
+export const DECLARED = Date.UTC(2027, 0, 20, 22, 59) / 1000;
 /** From INEC's final list. Everyone else on the ballot is covered by "Another candidate". */
 export const CANDIDATES = ["Bola Tinubu (APC)", "Atiku Abubakar (ADC)", "Peter Obi (NDC)", "Seyi Makinde (APM)", "Sandy Onor (PDP)"];
 export const COURT = "Later court cases, tribunals or protests don't change the result. If INEC cancels the election or declares nobody within 30 days of voting, the question is void.";
