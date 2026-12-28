@@ -28,6 +28,8 @@ const ready = new WeakSet<object>();
 export async function ensureTables(db: D1Database) {
   if (ready.has(db)) return;
   await db.batch(TABLES.map((t) => db.prepare(t)));
+  // Added after the first version, so an older database gets it here.
+  await db.prepare("ALTER TABLE events ADD COLUMN state TEXT NOT NULL DEFAULT ''").run().catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
   ready.add(db);
 }
 

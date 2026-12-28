@@ -1,6 +1,6 @@
 // The private side: who may create questions, who approves results, and the dev page.
 import {getAddress, isAddress, verifyMessage, type Hex} from "viem";
-import {CATEGORIES, NO, VOID, YES, type Category, type Staff} from "../shared/types.ts";
+import {CANDIDATES, CATEGORIES, NO, STATES, stateQuestion, VOID, VOTING, YES, type Category, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
@@ -49,6 +49,28 @@ const str = (v: unknown, min: number, max: number, what: string) => {
   return s;
 };
 
+/** With several answers each starts at an equal chance instead of 50%. */
+async function pool(db: D1Database, answers: number) {
+  const seed = Math.round(Number((await settings(db)).seed) * 1e6), p = answers ? 1 / answers : 0.5;
+  return {y: Math.round(seed * Math.sqrt((1 - p) / p)), n: Math.round(seed * Math.sqrt(p / (1 - p)))};
+}
+
+/** The presidential vote in every state: opens the ones that aren't there yet. All or nothing, and safe to press twice. */
+export async function createStates(db: D1Database, who: Staff) {
+  const t = now(), answers = [...CANDIDATES, "Another candidate"], {y, n} = await pool(db, answers.length);
+  if (VOTING < t + 600) throw new Bad("Voting day has come, so these can't be opened any more.");
+  const all = JSON.stringify(STATES.map((state) => ({state, ...stateQuestion(state)})));
+  const [made] = await db.batch([
+    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at,state)
+      SELECT json_extract(value,'$.title'),'Politics','🗳️',json_extract(value,'$.rules'),json_extract(value,'$.source'),?,1,json_extract(value,'$.keywords'),?,?,json_extract(value,'$.state') FROM json_each(?)
+      WHERE json_extract(value,'$.state') NOT IN (SELECT state FROM events)`).bind(VOTING, who.address, t, all),
+    db.prepare("INSERT INTO markets(event_id,label,y,n) SELECT e.id, a.value, ?, ? FROM events e, json_each(?) a WHERE e.state<>'' AND NOT EXISTS (SELECT 1 FROM markets WHERE event_id=e.id) ORDER BY e.id, a.key").bind(y, n, JSON.stringify(answers)),
+    db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT m.id,0,?,m.n*1.0/(m.y+m.n) FROM markets m JOIN events e ON e.id=m.event_id WHERE e.state<>'' AND NOT EXISTS (SELECT 1 FROM prices WHERE market_id=m.id)").bind(t),
+    note(db, who, "Opened the state questions"),
+  ]);
+  return {made: made!.meta.changes};
+}
+
 export async function createEvent(db: D1Database, who: Staff, b: Record<string, unknown>) {
   const title = str(b.title, 10, 140, "Question"), rules = str(b.rules, 40, 3000, "Rules"), source = str(b.source, 3, 200, "Where the result comes from");
   const category = b.category as Category, closes = Number(b.closesAt), t = now();
@@ -56,10 +78,7 @@ export async function createEvent(db: D1Database, who: Staff, b: Record<string, 
   if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
   const labels = (Array.isArray(b.answers) ? b.answers : []).map((x) => String(x).trim()).filter(Boolean);
   if (labels.length === 1 || labels.length > 20 || labels.some((l) => l.length > 60) || new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) throw new Bad("Write 2 to 20 different answers, or none for a Yes or No question.");
-  const seed = Math.round(Number((await settings(db)).seed) * 1e6), multi = labels.length > 0;
-  // With several answers each starts at an equal chance instead of 50%.
-  const p = multi ? 1 / labels.length : 0.5;
-  const y = Math.round(seed * Math.sqrt((1 - p) / p)), n = Math.round(seed * Math.sqrt(p / (1 - p)));
+  const multi = labels.length > 0, {y, n} = await pool(db, labels.length);
   const e = await db.prepare("INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id")
     .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t).first<{id: number}>();
   await db.batch([

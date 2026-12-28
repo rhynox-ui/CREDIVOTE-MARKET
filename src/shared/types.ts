@@ -12,12 +12,27 @@ export interface MarketView {
 export interface EventView {
   id: number; title: string; category: Category; icon: string; rules: string; source: string;
   closesAt: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean;
-  keywords: string; markets: MarketView[];
+  keywords: string; state: string; markets: MarketView[];
 }
 export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null }
+export interface Stats { traders: number; today: number }
 export interface Config { real: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number }
 export interface Me { id: number; name: string; balance: number; dailyAt: number; positions: Position[] }
 export interface Position { market: number; yes: number; no: number; spent: number; got: number }
 export interface Staff { address: string; owner: boolean; creator: boolean; approver: boolean; name: string }
 /** What the contract stores a fingerprint of, so the rules can't be changed after people have traded. */
 export const refText = (title: string, label: string, rules: string) => `${title}${label ? ` | ${label}` : ""}\n\n${rules}`;
+
+export const STATES = "Abia,Adamawa,Akwa Ibom,Anambra,Bauchi,Bayelsa,Benue,Borno,Cross River,Delta,Ebonyi,Edo,Ekiti,Enugu,FCT Abuja,Gombe,Imo,Jigawa,Kaduna,Kano,Katsina,Kebbi,Kogi,Kwara,Lagos,Nasarawa,Niger,Ogun,Ondo,Osun,Oyo,Plateau,Rivers,Sokoto,Taraba,Yobe,Zamfara".split(",");
+/** Voting day, 16 January 2027, 8am in Nigeria. Trading on the election stops here. */
+export const VOTING = Date.UTC(2027, 0, 16, 7) / 1000;
+/** From INEC's final list. Everyone else on the ballot is covered by "Another candidate". */
+export const CANDIDATES = ["Bola Tinubu (APC)", "Atiku Abubakar (ADC)", "Peter Obi (NDC)", "Seyi Makinde (APM)", "Sandy Onor (PDP)"];
+export const COURT = "Later court cases, tribunals or protests don't change the result. If INEC cancels the election or declares nobody within 30 days of voting, the question is void.";
+const place = (state: string) => (state === "FCT Abuja" ? "the FCT (Abuja)" : `${state} State`);
+/** The presidential vote inside one state. "Most votes" there says nothing about who becomes president. */
+export const stateQuestion = (state: string) => ({
+  title: `Who will get the most votes in ${place(state)}? President 2027`,
+  rules: `This is about the presidential election only. The answer is the candidate with the most valid votes in ${place(state)}, in the state result INEC announces for the first round of the 2027 presidential election. It doesn't matter who wins the whole country. If two candidates tie for first place, or INEC announces no result for ${place(state)}, the question is void. ${COURT}`,
+  source: "INEC's state result for the presidential election (inecnigeria.org)", keywords: "",
+});

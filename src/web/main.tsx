@@ -4,6 +4,7 @@ import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, pts, store, type Home as Data, type Me} from "./api.ts";
 import {How, Home, Leaders, NewsPage, Portfolio, Question} from "./pages.tsx";
+import {CandidatesPage, StatesPage} from "./election.tsx";
 import {connected, Ctx, Link, Logo, Sheet, useBusy, useLoad, WalletSheet, type App, type Mode} from "./ui.tsx";
 import {short} from "./api.ts";
 import "./style.css";
@@ -15,7 +16,7 @@ function Join({close, setMe, start}: {close: () => void; setMe: (m: Me) => void;
     <label>Pick a name for the leaderboard<span className="field"><input autoFocus maxLength={20} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sabi Trader" /></span></label>
     <button className="btn main wide" disabled={!!busy || name.trim().length < 3}>{busy || "Start"}</button><p className="mute">No email, no wallet, no money. Points can't be cashed out.</p></form></Sheet>;
 }
-const TITLES: Record<string, string> = {"/news": "News", "/leaders": "Leaderboard", "/portfolio": "Portfolio", "/how": "How it works", "/staff": "Staff"};
+const TITLES: Record<string, string> = {"/candidates": "Candidates", "/states": "States", "/news": "News", "/leaders": "Leaderboard", "/portfolio": "Portfolio", "/how": "How it works", "/staff": "Staff"};
 
 function Root() {
   const home = useLoad(() => api<Data>("home"), [], 30_000), [me, setMe] = useState<Me | null>(null), [url, setUrl] = useState(location.pathname + location.search);
@@ -29,15 +30,15 @@ function Root() {
   useEffect(() => { const e = q && d?.events.find((x) => x.id === Number(q[1])); document.title = `${e ? `${e.title} | ` : TITLES[path] ? `${TITLES[path]} | ` : ""}Credivote Market`; }, [path, !!d]);
   const app = useMemo<App | null>(() => d && {...d, me, setMe, mode, setMode: (m) => { store.set("cv.mode", m); setSaved(m); }, go, path, toast, ask, reload: home.load, wallet}, [d, me, mode, path, wallet, go, toast, home.load]);
   if (!app) return <div className="boot"><img src="/logo.svg" alt="Credivote Market" width="96" height="96" /><p>{home.err || "Loading…"}</p>{home.err && <button className="btn line" onClick={home.load}>Try again</button>}</div>;
-  const nav = [["/", "Markets", "M4 19V9m5 10V5m5 14v-7m5 7V8"], ["/news", "News", "M5 5h14v14H5zM8 9h8M8 13h8M8 16h5"], ["/leaders", "Leaders", "M8 4h8v5a4 4 0 0 1-8 0zM12 13v4m-4 3h8M8 6H5c0 3 1 4 3 4m8-4h3c0 3-1 4-3 4"], ["/portfolio", "Portfolio", "M4 8h16v11H4zM9 8V5h6v3"]] as const;
+  const nav = [["/", "Home", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["/candidates", "Candidates", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 10c0-5 4-7 8-7s8 2 8 7"], ["/states", "States", "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"], ["/news", "News", "M5 5h14v14H5zM8 9h8M8 13h8M8 16h5"], ["/leaders", "Leaders", "M8 4h8v5a4 4 0 0 1-8 0zM12 13v4m-4 3h8M8 6H5c0 3 1 4 3 4m8-4h3c0 3-1 4-3 4"], ["/portfolio", "Portfolio", "M4 8h16v11H4zM9 8V5h6v3"]] as const;
   return <Ctx.Provider value={app}>
     <header className="top"><Link to="/"><Logo /></Link><nav>{nav.map(([to, t]) => <Link key={to} to={to} className={path === to ? "on" : ""}>{t}</Link>)}<Link to="/how" className={path === "/how" ? "on" : ""}>How it works</Link></nav>
       <div className="acts">{app.config.real && <div className="switch" role="group" aria-label="Points or USDC">{(["points", "usdc"] as const).map((m) => <button key={m} aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => app.setMode(m)}>{m === "usdc" ? "USDC" : "Points"}</button>)}</div>}
         {mode === "usdc" ? wallet ? <Link to="/portfolio" className="btn soft">{short(wallet)}</Link> : <button className="btn main" onClick={() => ask("wallet")}>Connect</button> : me ? <Link to="/portfolio" className="btn soft">{pts(me.balance)} pts</Link> : <button className="btn main" onClick={() => ask("join")}>Join free</button>}</div></header>
     {app.config.real && mode === "usdc" && app.config.chainId !== 8453 && <p className="band">Test network: this USDC is not real money.</p>}
-    <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/how" ? <How /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
-    <footer className="foot"><Logo /><p>Prices show what traders think. They are not a poll or an official result. Not connected to INEC or any party.</p><p><Link to="/how">How it works</Link></p></footer>
-    <nav className="bottom">{nav.map(([to, t, i]) => <Link key={to} to={to} className={path === to ? "on" : ""}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={i} /></svg>{t}</Link>)}</nav>
+    <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/how" ? <How /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
+    <footer className="foot"><Logo /><p>Prices show what traders think. They are not a poll or an official result. Not connected to INEC or any party.</p><p>Map: <a href="https://github.com/VictorCazanave/svg-maps" target="_blank" rel="noopener noreferrer">svg-maps</a>, CC BY 4.0, simplified.</p><p><Link to="/how">How it works</Link></p></footer>
+    <nav className="bottom">{nav.filter(([to]) => to !== "/candidates").map(([to, t, i]) => <Link key={to} to={to} className={path === to ? "on" : ""}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={i} /></svg>{t}</Link>)}</nav>
     {sheet === "join" && <Join close={() => ask(null)} setMe={setMe} start={app.config.start} />}{sheet === "wallet" && <WalletSheet close={() => ask(null)} />}
     {msg && <p className={`toast ${msg.bad ? "bad" : ""}`} role="status">{msg.t}</p>}
   </Ctx.Provider>;

@@ -1,12 +1,12 @@
 import {price} from "../shared/math.ts";
-import {type Category, type ChainState, type Config, type EventView, type NewsView} from "../shared/types.ts";
+import {type Category, type ChainState, type Config, type EventView, type NewsView, type Stats} from "../shared/types.ts";
 import {link, reader, syncNow} from "./chain.ts";
 import {Bad, ensureTables, now, settings, type Env} from "./db.ts";
 import {FEEDS, readNews} from "./news.ts";
 import * as points from "./points.ts";
 import * as staff from "./staff.ts";
 
-interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; keywords: string }
+interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; keywords: string; state: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
 async function config(db: D1Database): Promise<Config> {
@@ -29,7 +29,7 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
     const start = mine.length > 1 ? 1 / mine.length : 0.5;
     return {
       id: e.id, title: e.title, category: e.category, icon: e.icon, rules: e.rules, source: e.source, closesAt: e.closes_at, createdAt: e.created_at,
-      multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, keywords: e.keywords,
+      multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, keywords: e.keywords, state: e.state,
       markets: mine.map((m) => {
         const chain = m.chain ? JSON.parse(m.chain) as ChainState : null, p = price(m.y, m.n), cp = chain ? price(chain.yes, chain.no) : null;
         const cwas = was.get(`${m.id}:1`);
@@ -42,6 +42,16 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
 const NEWS = "n.id, n.title, n.url, n.source, n.at, n.category, n.pinned, n.hidden, n.event_id eventId";
 const news = async (db: D1Database, where: string, limit: number, ...args: (number | string)[]) =>
   (await db.prepare(`SELECT ${NEWS} FROM news n WHERE ${where} ORDER BY n.pinned DESC, n.at DESC LIMIT ${limit}`).bind(...args).all<NewsView>()).results.map((n) => ({...n, pinned: !!n.pinned, hidden: !!n.hidden}));
+
+let cached: {db: D1Database; at: number; v: Stats} | null = null;
+/** Counting every trader reads the whole table, so twice a minute is enough. */
+async function homeStats(db: D1Database): Promise<Stats> {
+  const t = now();
+  if (cached?.db === db && t - cached.at < 30) return cached.v;
+  const v = (await db.prepare("SELECT (SELECT COUNT(DISTINCT user_id) FROM trades) traders, (SELECT COALESCE(SUM(amount),0) FROM trades WHERE at>?) today").bind(t - 86400).first<Stats>())!;
+  cached = {db, at: t, v};
+  return v;
+}
 
 async function history(db: D1Database, event: number, real: number, from: number) {
   // At most about 200 points a line: the last price in each slice of time.
@@ -65,7 +75,8 @@ async function api(req: Request, env: Env, url: URL): Promise<unknown> {
   const who = (need?: "owner" | "creator" | "approver") => staff.staff(env, req.headers.get("x-staff"), need);
 
   switch (`${req.method} ${path}`) {
-    case "GET home": return {config: await config(db), events: await events(db), news: await news(db, "n.hidden=0", 12)};
+    // The long texts are only needed on a question's own page.
+    case "GET home": return {config: await config(db), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, "n.hidden=0", 12)};
     case "GET news": return {news: await news(db, "n.hidden=0", 80)};
     case "GET leaders": return {leaders: await points.leaders(db)};
     case "GET me": return points.me(db, await user());
@@ -83,6 +94,7 @@ async function api(req: Request, env: Env, url: URL): Promise<unknown> {
       return {staff: s, events: ev, votes, settings: set, news: nw, feeds: FEEDS.map((f) => ({name: f.name, v: seen.get(f.name) ?? ""}))};
     }
     case "POST staff/create": return staff.createEvent(db, await who("creator"), b);
+    case "POST staff/states": return staff.createStates(db, await who("creator"));
     case "POST staff/edit": { const s = await who("creator"); if (b.featured !== undefined && !s.owner) throw new Bad("Only the owner can feature a question.", 403); await staff.editEvent(db, s, Number(b.id), b); return {ok: true}; }
     case "POST staff/link": { const s = await who("creator"), set = await settings(db); if (!set.contract) throw new Bad("Deploy the contract first."); await link(db, reader(env, set), Number(b.event), Array.isArray(b.ids) ? b.ids.map(Number) : []); await staff.note(db, s, `Opened in USDC: question ${b.event}`).run(); return {ok: true}; }
     case "POST staff/sync": await who(); return {synced: await syncNow(env)};

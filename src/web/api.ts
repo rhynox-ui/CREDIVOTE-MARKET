@@ -1,4 +1,4 @@
-import type {Config, EventView, Me, NewsView, Staff} from "../shared/types.ts";
+import type {Config, EventView, Me, NewsView, Staff, Stats} from "../shared/types.ts";
 const store = {get: (k: string) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k: string, v: string | null) => { try { v === null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } }};
 export {store};
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -12,7 +12,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
   if (!r.ok) throw Object.assign(new Error(d.error ?? "Something went wrong. Try again."), {status: r.status});
   return d;
 }
-export interface Home { config: Config; events: EventView[]; news: NewsView[] }
+export interface Home { config: Config; stats: Stats; events: EventView[]; news: NewsView[] }
 export interface TradeRow { id: number; name: string; market: number; yes: number; buy: number; amount: number; shares: number; at: number }
 export interface EventPage { event: EventView; config: Config; history: {m: number; t: number; p: number}[]; news: NewsView[]; trades: TradeRow[] }
 export interface Desk { staff: Staff; events: EventView[]; votes: {event: number; address: string; answer: string}[]; settings: Record<string, string>; news: NewsView[]; feeds: {name: string; v: string}[] }

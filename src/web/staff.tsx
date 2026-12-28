@@ -1,6 +1,6 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useState, type ReactNode} from "react";
-import {CATEGORIES, FEE_RATES, type Category, type EventView} from "../shared/types.ts";
+import {CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
 import {chainName, deploy, openOnBase, read, scan, sign, usdcOf, write} from "./wallet.ts";
@@ -21,13 +21,13 @@ export default function Staff() {
 }
 type P = {d: Desk; load: () => Promise<void>};
 
-const STATES = "Abia,Adamawa,Akwa Ibom,Bauchi,Benue,Borno,Cross River,Delta,Ebonyi,Enugu,Gombe,Jigawa,Kaduna,Kano,Katsina,Kebbi,Kwara,Lagos,Nasarawa,Niger,Ogun,Oyo,Plateau,Rivers,Sokoto,Taraba,Yobe,Zamfara".split(",");
+// States that vote for a governor in this round.
+const GOVERNORS = STATES.filter((s) => !["Anambra", "Bayelsa", "Edo", "Ekiti", "FCT Abuja", "Imo", "Kogi", "Ondo", "Osun"].includes(s));
 interface Form { title: string; icon: string; category: Category; answers: string; rules: string; source: string; closes: string; keywords: string }
 const EMPTY: Form = {title: "", icon: "", category: "Politics", answers: "", rules: "", source: "", closes: "", keywords: ""};
-const COURT = "Later court cases, tribunals or protests don't change the result. If INEC cancels the election or declares nobody within 30 days of voting, the question is void.";
 const local = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const TEMPLATES: [string, Form][] = [
-  ["🗳️ President 2027", {title: "Who will win the 2027 presidential election?", icon: "🗳️", category: "Politics", answers: "Bola Tinubu (APC)\nAtiku Abubakar (ADC)\nPeter Obi (NDC)\nSandy Onor (PDP)\nAnother candidate", rules: `The winner is the candidate INEC officially declares and returns as winner of the 2027 Nigerian presidential election. If there is a run-off, the winner of the run-off counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local("2027-01-16T07:00:00Z"), keywords: "INEC, Tinubu, Atiku, Peter Obi, presidential election, presidential candidate, 2027 election"}],
+  ["🗳️ President 2027", {title: "Who will win the 2027 presidential election?", icon: "🗳️", category: "Politics", answers: [...CANDIDATES, "Another candidate"].join("\n"), rules: `The winner is the candidate INEC officially declares and returns as winner of the 2027 Nigerian presidential election. If there is a run-off, the winner of the run-off counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local(new Date(VOTING * 1000).toISOString()), keywords: "INEC, Tinubu, Atiku, Peter Obi, Makinde, presidential election, presidential candidate, 2027 election"}],
   ["⚽ Football match", {title: "Will [team] beat [team] on [date]?", icon: "⚽", category: "Sports", answers: "", rules: "Yes if [team] is ahead after 90 minutes plus added time. Extra time and penalties don't count. A draw is No. If the match isn't played within 7 days of the date, the question is void.", source: "The competition's official website", closes: "", keywords: "Super Eagles"}],
   ["💵 Naira rate", {title: "Will the official naira rate be below ₦[amount] to $1 on [date]?", icon: "💵", category: "Economy", answers: "", rules: "Yes if the closing NFEM rate the CBN publishes for [date] is below ₦[amount] for one US dollar. If nothing is published for that day, the last rate before it counts. The street rate doesn't count.", source: "Central Bank of Nigeria (cbn.gov.ng)", closes: "", keywords: "naira, CBN, exchange rate, dollar"}],
   ["₿ Bitcoin price", {title: "Will Bitcoin be above $[amount] on [date]?", icon: "₿", category: "Crypto", answers: "", rules: "Yes if the closing price of the 1 minute BTC/USDT candle on Binance at 12:00 noon Nigerian time on [date] is above $[amount].", source: "Binance BTC/USDT chart", closes: "", keywords: "Bitcoin, BTC"}],
@@ -39,9 +39,14 @@ function Create({d, load, next}: P & {next: () => void}) {
   const {toast, reload} = useApp(), [f, setF] = useState(EMPTY), [busy, run] = useBusy();
   const set = (k: keyof Form) => (e: {target: {value: string}}) => setF({...f, [k]: e.target.value});
   const gaps = Object.values(f).some((v) => /\[[^\]]*\]/.test(v)), answers = f.answers.split("\n").map((x) => x.trim()).filter(Boolean);
-  return <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => { await api("staff/create", {...f, answers, closesAt: Math.floor(new Date(f.closes).getTime() / 1000)}); toast("The question is live with free points."); setF(EMPTY); await Promise.all([load(), reload()]); next(); }); }}>
+  const missing = STATES.filter((x) => !d.events.some((e) => e.state === x)), example = stateQuestion("Lagos");
+  return <>{missing.length > 0 && VOTING * 1000 > Date.now() && <div className="note"><b>State map: {missing.length === 37 ? "open all 37 questions" : `${missing.length} missing`}</b>
+    <p>One question for each state and the FCT: which candidate gets the most votes there. They open with free points and close on voting day at 8am.</p>
+    <details><summary>Read the rules they will have</summary><p><b>{example.title}</b></p><p>{example.rules}</p><p>Answers: {[...CANDIDATES, "Another candidate"].join(", ")}</p></details>
+    <button className="btn main" disabled={!!busy} onClick={() => confirm(`Open ${missing.length} state questions? Their rules can't be changed later.`) && run("Opening…", async () => { const {made} = await api<{made: number}>("staff/states", {}); toast(`${made} state questions are open.`); await Promise.all([load(), reload()]); })}>{busy || "Open the state questions"}</button></div>}
+  <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => { await api("staff/create", {...f, answers, closesAt: Math.floor(new Date(f.closes).getTime() / 1000)}); toast("The question is live with free points."); setF(EMPTY); await Promise.all([load(), reload()]); next(); }); }}>
     <p>Start from a ready question, or write your own.</p>
-    <div className="chips">{TEMPLATES.map(([n, t]) => <button type="button" key={n} onClick={() => setF(t)}>{n}</button>)}<select value="" aria-label="Governor question" onChange={(e) => e.target.value && setF(governor(e.target.value))}><option value="">🏛️ Governor 2027…</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
+    <div className="chips">{TEMPLATES.map(([n, t]) => <button type="button" key={n} onClick={() => setF(t)}>{n}</button>)}<select value="" aria-label="Governor question" onChange={(e) => e.target.value && setF(governor(e.target.value))}><option value="">🏛️ Governor 2027…</option>{GOVERNORS.map((s) => <option key={s}>{s}</option>)}</select></div>
     <label>Question<input value={f.title} onChange={set("title")} maxLength={140} required /></label>
     <div className="two"><label>Subject<select value={f.category} onChange={set("category")}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label></div>
     <label>Answers, one per line<small>Leave empty for a Yes or No question. Always add "Another…" so every result is covered.</small><textarea rows={5} value={f.answers} onChange={set("answers")} /></label>
@@ -51,7 +56,7 @@ function Create({d, load, next}: P & {next: () => void}) {
     <label>News words<small>Headlines with these words are shown under the question. Separate with commas.</small><input value={f.keywords} onChange={set("keywords")} /></label>
     {gaps && <p className="warn">Fill in everything in [brackets] first.</p>}
     <button className="btn main" disabled={!!busy || gaps}>{busy || "Publish with free points"}</button>
-    <p className="mute">{d.settings.contract ? "After this you can open it in USDC too, from Questions." : "It can be opened in USDC later, once the contract is deployed."}</p></form>;
+    <p className="mute">{d.settings.contract ? "After this you can open it in USDC too, from Questions." : "It can be opened in USDC later, once the contract is deployed."}</p></form></>;
 }
 
 function Questions({d, load}: P) {

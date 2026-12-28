@@ -1,0 +1,83 @@
+// The 2027 election parts of the home page, and the Candidates and States pages.
+import {useEffect, useState} from "react";
+import {CANDIDATES, STATES, VOTING, type EventView} from "../shared/types.ts";
+import {pct} from "./api.ts";
+import {MAP} from "./map.ts";
+import {Change, isOpen, Link, money, useApp, view, type Mode} from "./ui.tsx";
+
+const PARTY: Record<string, string> = {APC: "#1257c9", ADC: "#c04a00", NDC: "#14700a", APM: "#6a2fc4", PDP: "#b3382c"};
+const split = (label: string) => { const m = /^(.*) \((\w+)\)$/.exec(label); return {name: m?.[1] ?? label, party: m?.[2] ?? ""}; };
+const shown = (e: EventView, mode: Mode) => mode === "points" || e.markets.some((m) => m.chain);
+export const president = (events: EventView[], mode: Mode) => events.find((e) => !e.state && e.multi && /presidential election/i.test(e.title) && shown(e, mode));
+const inState = (events: EventView[], mode: Mode, state: string) => events.find((e) => e.state === state && shown(e, mode));
+const Party = ({p}: {p: string}) => p ? <i className="party" style={{color: PARTY[p]}}>{p}</i> : null;
+const Face = ({name, party}: {name: string; party: string}) => <span className="face" style={{background: PARTY[party] ?? "#4d6355"}} aria-hidden="true">{name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span>;
+
+export function Countdown() {
+  const [t, setT] = useState(Date.now());
+  useEffect(() => { const i = setInterval(() => setT(Date.now()), 1000); return () => clearInterval(i); }, []);
+  const s = Math.max(0, Math.floor(VOTING - t / 1000)), two = (n: number) => String(n).padStart(2, "0");
+  return <section className="count"><p>Election Day</p><h2>16 Jan 2027</h2>
+    {s ? <dl role="timer">{([["Days", Math.floor(s / 86400)], ["Hours", Math.floor(s / 3600) % 24], ["Minutes", Math.floor(s / 60) % 60], ["Seconds", s % 60]] as const).map(([k, v]) => <div key={k}><dd>{two(v)}</dd><dt>{k}</dt></div>)}</dl> : <p>Trading on the election has closed. Results come from INEC.</p>}</section>;
+}
+
+const ICON = {chart: "M4 19V10m5 9V5m5 14v-7m5 7V8", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3 2", people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-6 9c0-4 3-6 6-6s6 2 6 6M16 4.500a3.5 3.5 0 0 1 0 6.500m2 3.500c2 .8 3 2.8 3 5.5", layers: "M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5", target: "M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M12 12l8-8m-3 0h3v3", bolt: "M13 2L5 14h6l-1 8 8-12h-6z", shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zm-3.5 9l2.5 2.5 4.5-5"};
+const Icon = ({d}: {d: keyof typeof ICON}) => <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d={ICON[d]} /></svg>;
+
+export function StatsBar() {
+  const {events, stats, mode} = useApp(), list = events.filter((e) => shown(e, mode)), open = list.filter(isOpen), states = open.filter((e) => e.state).length;
+  const rows: [keyof typeof ICON, string, string, string?][] = [["chart", mode === "usdc" ? "Total traded in USDC" : "Total points traded", money(mode, list.reduce((a, e) => a + view(e, mode).volume, 0))]];
+  if (mode === "points") rows.push(["clock", "Traded in the last 24 hours", money(mode, stats.today)], ["people", "Traders", stats.traders.toLocaleString("en")]);
+  rows.push(["layers", "Open questions", String(open.length), states ? `(${states === 37 ? "36 states + FCT" : `${states} by state`})` : ""]);
+  return <dl className="bar">{rows.map(([i, k, v, more]) => <div key={k}><Icon d={i} /><span><dt>{k}</dt><dd>{v} {more && <small>{more}</small>}</dd></span></div>)}</dl>;
+}
+
+export function Why() {
+  return <ul className="bar why">{([["target", "State by state", "Back a candidate in any of the 36 states and the FCT."], ["bolt", "Live chances", "The numbers move with every trade."], ["shield", "Clear results", "Settled with the results INEC announces."], ["layers", "Many positions", "Hold as many states and candidates as you like."]] as const).map(([i, k, v]) => <li key={k}><Icon d={i} /><span><b>{k}</b><small>{v}</small></span></li>)}</ul>;
+}
+
+function rows(e: EventView | undefined, mode: Mode) {
+  return e ? view(e, mode).top.filter((x) => split(x.m.label).party).map((x) => ({...split(x.m.label), p: x.p as number | null, change: x.change, to: `/q/${e.id}?m=${x.m.id}`, open: isOpen(e)})) : CANDIDATES.map((c) => ({...split(c), p: null, change: 0, to: "", open: false}));
+}
+export function Candidates() {
+  const {events, mode} = useApp(), e = president(events, mode);
+  return <section className="panel"><header><h2>Presidential candidates</h2><Link to="/candidates">View all</Link></header>
+    <ul className="cands">{rows(e, mode).slice(0, 5).map((c) => <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} /></span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="mini yes">{c.open ? "Trade" : "View"}</Link></>}</li>)}</ul></section>;
+}
+
+export function StateMap() {
+  const {events, mode, go} = useApp(), [pick, setPick] = useState(""), e = pick ? inState(events, mode, pick) : undefined, any = events.some((x) => x.state && shown(x, mode));
+  return <section className="panel map"><header><h2>Predict by state</h2></header><div className="mapin">
+    <svg viewBox="0 0 744 600" role="img" aria-label="Map of Nigeria. Use the list to choose a state.">
+      {MAP.map(([n, d]) => <path key={n} d={d} className={n === pick ? "on" : ""} onClick={() => setPick(n)}><title>{n}</title></path>)}
+      {MAP.map(([n, , x, y, room]) => <text key={n} x={x} y={y + 4} className={`${room < 25 ? "sm" : ""} ${n === pick ? "on" : ""}`}>{n === "FCT Abuja" ? "FCT" : n}</text>)}</svg>
+    <div className="pick"><div><h3>{pick || "Select a state"}</h3>
+      {e ? <ul>{view(e, mode).top.slice(0, 3).map(({m, p}) => <li key={m.id}><span>{m.label}</span><b>{pct(p)}</b></li>)}</ul> : <p className="mute">{pick || !any ? "This question opens soon." : "Tap the map or choose from the list."}</p>}</div><div>
+      <select value={pick} onChange={(x) => setPick(x.target.value)} aria-label="State"><option value="">Select a state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select>
+      <button className="btn main" disabled={!e} onClick={() => e && go(`/q/${e.id}`)}>View market →</button></div></div></div></section>;
+}
+
+/** One row a state: who leads, how sure people are, and how much was traded. */
+function StateRows({list}: {list: EventView[]}) {
+  const {mode} = useApp();
+  return <ul className="states">{list.map((e) => { const v = view(e, mode), a = v.top[0]!, traded = v.volume > 0; return <li key={e.id}><Link to={`/q/${e.id}`}><span className="nm"><b>{e.state}</b><small>{traded ? `${a.m.label} leading` : "No trades yet"}</small></span><span className="mini yes">{money(mode, v.volume)}</span>{traded && <span className="mini lead">{pct(a.p)}</span>}</Link></li>; })}</ul>;
+}
+const byTrade = (mode: Mode) => (a: EventView, b: EventView) => view(b, mode).volume - view(a, mode).volume || a.state.localeCompare(b.state);
+export function LiveStates() {
+  const {events, mode} = useApp(), list = events.filter((e) => e.state && shown(e, mode)).sort(byTrade(mode));
+  return <section className="panel"><header><span><h2>Live markets</h2><small>Top states by trading</small></span></header>
+    {list.length ? <><StateRows list={list.slice(0, 8)} /><Link to="/states" className="btn soft wide">View all states →</Link></> : <p className="empty">State questions open soon.</p>}</section>;
+}
+
+export function StatesPage() {
+  const {events, mode} = useApp(), [q, setQ] = useState(""), all = events.filter((e) => e.state && shown(e, mode)), list = all.filter((e) => e.state.toLowerCase().includes(q.trim().toLowerCase())).sort(byTrade(mode));
+  return <><h1>States</h1><p className="sub">Which candidate gets the most votes in each state? This is separate from who becomes president.</p><StateMap />
+    {all.length ? <section><div className="find"><input type="search" placeholder="Search a state" aria-label="Search a state" value={q} onChange={(e) => setQ(e.target.value)} /></div><StateRows list={list} />{!list.length && <p className="empty">No state with that name.</p>}</section> : <p className="empty">State questions open soon.</p>}</>;
+}
+
+export function CandidatesPage() {
+  const {events, mode} = useApp(), e = president(events, mode), st = events.filter((x) => x.state && shown(x, mode) && view(x, mode).volume > 0);
+  return <><h1>Candidates</h1><p className="sub">The chance traders give each one to win the presidency, and the states where they lead. Other names on INEC's list are covered by "Another candidate".</p>
+    <ul className="cands all">{rows(e, mode).map((c) => { const ahead = st.filter((x) => split(view(x, mode).top[0]!.m.label).name === c.name).map((x) => x.state).sort();
+      return <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} />{st.length > 0 && <small>{ahead.length ? `Leads in ${ahead.length}: ${ahead.join(", ")}` : "Not leading in any state yet"}</small>}</span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="btn main">{c.open ? "Trade" : "View"}</Link></>}</li>; })}</ul></>;
+}

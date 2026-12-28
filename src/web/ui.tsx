@@ -1,10 +1,10 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from "react";
-import type {Config, EventView, NewsView} from "../shared/types.ts";
+import type {Config, EventView, NewsView, Stats} from "../shared/types.ts";
 import {ago, pct, pts, usd, type Me} from "./api.ts";
 import {connect, connected, say, wallets} from "./wallet.ts";
 
 export type Mode = "points" | "usdc";
-export interface App { config: Config; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: "join" | "wallet") => void; reload: () => Promise<void>; wallet: string | null }
+export interface App { config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: "join" | "wallet") => void; reload: () => Promise<void>; wallet: string | null }
 export const Ctx = createContext<App>(null!);
 export const useApp = () => useContext(Ctx);
 

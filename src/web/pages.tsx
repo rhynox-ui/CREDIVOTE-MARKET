@@ -2,24 +2,28 @@ import {useEffect, useState} from "react";
 import {CATEGORIES} from "../shared/types.ts";
 import {ago, api, date, pct, pts, usd, type EventPage, type Me} from "./api.ts";
 import {Card, Change, Chart, COLORS, isOpen, Link, money, News, RESULT, useApp, useBusy, useLoad, view} from "./ui.tsx";
+import {Candidates, Countdown, LiveStates, StateMap, StatsBar, Why} from "./election.tsx";
 import {Trade} from "./trade.tsx";
 import {object, read, scan, write} from "./wallet.ts";
 
 export function Home() {
-  const {events, news, mode, config, me, ask} = useApp(), [cat, setCat] = useState("All"), [q, setQ] = useState(""), [sort, setSort] = useState("top");
-  const all = events.filter((e) => mode === "points" || e.markets.some((m) => m.chain)), lead = all.find((e) => e.featured && isOpen(e)) ?? all.find(isOpen);
+  const {events, news, mode} = useApp(), [cat, setCat] = useState("All"), [q, setQ] = useState(""), [sort, setSort] = useState("top");
+  const all = events.filter((e) => mode === "points" || e.markets.some((m) => m.chain));
   const vol = (e: (typeof all)[number]) => view(e, mode).volume;
-  const list = all.filter((e) => (sort === "done" ? !isOpen(e) : isOpen(e)) && (cat === "All" || e.category === cat) && `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()))
+  // State questions have their own section; a search still finds them.
+  const list = all.filter((e) => (!e.state || q.trim() || sort === "done") && (sort === "done" ? !isOpen(e) : isOpen(e)) && (cat === "All" || e.category === cat) && `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()))
     .sort((a, b) => sort === "soon" ? a.closesAt - b.closesAt : sort === "new" ? b.createdAt - a.createdAt : sort === "done" ? b.closesAt - a.closesAt : vol(b) - vol(a));
   const plain = cat === "All" && !q && sort === "top";
+  const explore = () => { const t = document.getElementById("markets"); t?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };
   return <>
-    {plain && lead && <section className="lead">
-      <div><p className="tag">{lead.category}</p><h1><Link to={`/q/${lead.id}`}>{lead.title}</Link></h1>
-        <p className="mute">Trading closes {date(lead.closesAt)} · {money(mode, vol(lead))} traded</p>
-        {!me && mode === "points" && <button className="btn main" onClick={() => ask("join")}>Get {config.start.toLocaleString("en")} free points</button>}</div>
-      <ol>{view(lead, mode).top.slice(0, 5).map(({m, p}) => <li key={m.id}><Link to={`/q/${lead.id}?m=${m.id}`}><span>{m.label || "Yes"}</span><b>{pct(p)}</b><i style={{width: `${Math.max(1, p * 100)}%`}} /></Link></li>)}</ol>
-    </section>}
-    <nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
+    {plain && <><div className="first"><section className="hero">
+      <div className="rock"><img src="/rock.webp" alt="Zuma Rock, with two Nigerian flags" width="1500" height="533" fetchPriority="high" /></div>
+      <div className="say"><p>Nigeria 2027 presidential election</p><h1>Predict. Stake. <em>Win.</em></h1>
+        <p>Back your candidate{all.some((e) => e.state) && " in any state"} and {mode === "usdc" ? "earn" : "win points"} if your prediction is correct.</p>
+        <button className="btn" onClick={explore}>Explore markets →</button></div>
+    </section><Countdown /></div>
+    <StatsBar /><div className="three"><Candidates /><StateMap /><LiveStates /></div><Why /></>}
+    <nav className="cats" id="markets" aria-label="Subjects">{["All", ...CATEGORIES].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
     <div className="find"><input type="search" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
       <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order"><option value="top">Most traded</option><option value="new">Newest</option><option value="soon">Closing soon</option><option value="done">Finished</option></select></div>
     {list.length ? <div className="cards">{list.map((e) => <Card key={e.id} e={e} />)}</div> : <p className="empty">{all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}

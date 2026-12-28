@@ -5,6 +5,7 @@ Nigeria's prediction market. People trade Yes and No shares on elections, footba
 - **Free points**: no wallet, no money value, a leaderboard.
 - **USDC on Base**: a smart contract holds the money. Hidden until the owner turns it on.
 - **Questions are not public to create**: only wallets the owner lists.
+- **States**: one presidential question for each state and the FCT, opened together from Staff, Create.
 - **News**: headlines and links from Nigerian publishers, tied to the questions they affect.
 
 ## Set up on Cloudflare
@@ -40,3 +41,7 @@ The owner does choose the approvers, so users trust the owner to choose honest, 
 npm install && npm test && npm run build
 cd contracts && npm install && npm test   # npm run export after changing the contract
 ```
+
+## Pictures
+
+The home banner uses art supplied by the project owner. The state map is simplified from [svg-maps](https://github.com/VictorCazanave/svg-maps) (CC BY 4.0).

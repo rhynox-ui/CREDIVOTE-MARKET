@@ -4,11 +4,12 @@ import {keccak256, toBytes} from "viem";
 import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
 import worker from "../src/worker/index.ts";
 import {link, sync, type Read} from "../src/worker/chain.ts";
-import {now, type Env} from "../src/worker/db.ts";
+import {MAP} from "../src/web/map.ts";
+import {ensureTables, now, type Env} from "../src/worker/db.ts";
 import {classify, match, parseFeed, readNews} from "../src/worker/news.ts";
 import {settle, dayStart} from "../src/worker/points.ts";
 import {loginText} from "../src/worker/staff.ts";
-import {refText, type ChainState} from "../src/shared/types.ts";
+import {CANDIDATES, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
 
 const RULES = "Yes if INEC officially declares it. Later court cases don't change the result.";
@@ -221,3 +222,28 @@ test("news words match whole words only", () => {
   assert.equal(match("Obiageli speaks", [{id: 1, keywords: "Obi"}]), null);
   assert.equal(match("Peter Obi speaks in Kano (live)", [{id: 1, keywords: "Kano"}, {id: 2, keywords: "Peter Obi, Kano (live)"}]), 2);
 });
+
+test("state questions: one for every state, once, and an older database gets the new column", async () => {
+  const x = await app();
+  assert.equal((await x.call("staff/states", {})).status, 401);
+  assert.equal((await x.call("staff/states", {}, x.boss)).made, 37);
+  assert.equal((await x.call("staff/states", {}, x.boss)).made, 0);
+  const {events} = await x.call("home"), mine = events.filter((e: EventView) => e.state);
+  assert.deepEqual(mine.map((e: EventView) => e.state).sort(), [...STATES].sort());
+  for (const e of mine) {
+    assert.equal(e.markets.length, 6);
+    assert.equal(e.closesAt, VOTING);
+    assert.ok(e.markets.every((m: {p: number; change: number}) => Math.abs(m.p - 1 / 6) < 0.001 && Math.abs(m.change) < 0.001));
+  }
+  const lagos = (await x.call(`event/${mine.find((e: EventView) => e.state === "Lagos").id}`)).event;
+  assert.match(lagos.rules, /Lagos State/);
+  assert.equal(lagos.markets[0].label, CANDIDATES[0]);
+  assert.equal((await x.call("trade", {market: lagos.markets[0].id, yes: true, buy: true, amount: 5e6}, await x.join("Tunde"))).status, 200);
+
+  const db = fakeD1();
+  await db.prepare("CREATE TABLE events(id INTEGER PRIMARY KEY, title TEXT)").run();
+  await ensureTables(db);
+  assert.equal((await db.prepare("SELECT COUNT(state) n FROM events").first<{n: number}>())?.n, 0);
+});
+
+test("the map has the same states as the questions", () => assert.deepEqual(MAP.map((s) => s[0]), STATES));
