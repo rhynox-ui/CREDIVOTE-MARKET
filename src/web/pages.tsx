@@ -5,7 +5,7 @@ import {Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, si
 import {StatsBar} from "./election.tsx";
 import {Deck} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
-import {collectUsdc, object, read, scan, write} from "./wallet.ts";
+import {collectUsdc, object, read, SCAN, write} from "./wallet.ts";
 
 /** A subject picked in the menu: /?s=Politics */
 const subject = () => { const s = new URLSearchParams(location.search).get("s") ?? ""; return [...CATEGORIES, "Saved"].includes(s) ? s : "All"; };
@@ -119,7 +119,7 @@ export function Question({id}: {id: number}) {
         {objectable.map((x) => <button key={x.id} className="btn line" disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { await object(config.chainId, config.contract, x.chain!.id); toast("Your objection is in. The approvers will decide again."); refresh(); }) : ask("wallet")}>{busy || `Object${x.label ? ` to ${x.label}` : ""}`}</button>)}</div>}
       <section><h2>Result</h2><Steps e={e} real={mode === "usdc"} /></section>
       <section><h2>Rules</h2><p className="rules">{e.rules}</p><p className="mute">Result comes from: {e.source}</p>
-        {mode === "usdc" && <p className="mute"><a href={`${scan(config.chainId)}/address/${config.contract}`} target="_blank" rel="noopener noreferrer">See the contract on Basescan</a></p>}</section>
+        {mode === "usdc" && <p className="mute"><a href={`${SCAN}/address/${config.contract}`} target="_blank" rel="noopener noreferrer">See the contract on Basescan</a></p>}</section>
       {d.news.length > 0 && <section><h2>Related news</h2><News list={d.news} tie={false} /></section>}
       <Talk d={d} m={m} />
       {near.length > 0 && <section><h2>Related questions</h2><div className="cards">{near.map((x) => <Card key={x.id} e={x} />)}</div></section>}

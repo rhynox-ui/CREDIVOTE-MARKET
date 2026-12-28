@@ -3,8 +3,7 @@ import type {Address, EIP1193Provider} from "viem";
 import type * as Chain from "./chain.ts";
 
 export const chain = () => import("./chain.ts");
-export const chainName = (id: number) => (id === 8453 ? "Base" : "Base Sepolia (test network)");
-export const scan = (id: number) => (id === 8453 ? "https://basescan.org" : "https://sepolia.basescan.org");
+export const NETWORK = "Base", SCAN = "https://basescan.org";
 const later = <K extends "write" | "usdcOf" | "ethOf" | "buyUsdc" | "sellUsdc" | "collectUsdc" | "object" | "sign">(k: K) => (async (...a: unknown[]) => ((await chain())[k] as (...x: unknown[]) => unknown)(...a)) as unknown as typeof Chain[K];
 export const write = later("write"), usdcOf = later("usdcOf"), ethOf = later("ethOf"), buyUsdc = later("buyUsdc"), sellUsdc = later("sellUsdc"), collectUsdc = later("collectUsdc"), object = later("object"), sign = later("sign");
 export const read = async <T,>(...a: Parameters<typeof Chain.read>) => (await chain()).read<T>(...a);

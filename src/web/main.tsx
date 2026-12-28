@@ -64,9 +64,10 @@ function Root() {
   // Back from Google.
   useEffect(() => {
     if (!known || !config || !store.get("cv.google")) return;
-    store.set("cv.google", null);
+    // Without an answer in the address the person has only just pressed the button, and is on the way out.
     const back = new URLSearchParams(location.search);
     if (!config.signin || !(back.get("code") || back.get("error"))) return;
+    store.set("cv.google", null);
     setMsg({t: "Signing you in…"});
     void import("./personal.ts").then((p) => p.finishGoogle(config.signin)).then(() => enter(config, signIn, () => {})).catch((e) => setMsg({t: say(e), bad: true})).finally(() => setUrl(location.pathname + location.search));
   }, [known, !!config]);
@@ -94,7 +95,6 @@ function Root() {
         {!me && <button className="btn line free" onClick={() => ask("join")}>Join free</button>}
         {(!me?.wallet || (mode === "usdc" && !wallet)) && <button className="btn main" onClick={() => ask("wallet")}>{app.config.signin ? "Sign in" : <>Connect<span className="long">&nbsp;wallet</span></>}</button>}
         <button className="tool up-top" aria-label="Menu" onClick={() => ask("menu")}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button></div></header>
-    {app.config.real && mode === "usdc" && app.config.chainId !== 8453 && <p className="band">Test network: this USDC is not real money.</p>}
     <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/elections" ? <ElectionsPage /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/wallet" ? <Suspense fallback={<p className="empty">Loading…</p>}><Purse key={wallet} /></Suspense> : path === "/how" || /^\/docs(\/|$)/.test(path) ? <Suspense fallback={<p className="empty">Loading…</p>}><Docs /></Suspense> : u ? <ProfilePage key={u[1]} id={Number(u[1])} /> : path === "/activity" ? <ActivityPage /> : path === "/terms" ? <Terms /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
     <footer className="foot"><div className="cols"><div><div className="brand"><Logo /><VoteClock /></div><p>Nigeria's prediction market. Prices show what traders think. They are not a poll or an official result, and we are not connected to INEC or any party.</p></div>
       {([["Markets", [["/", "All questions"], ["/news", "News"], ["/activity", "Live activity"], ["/elections", "2027 elections"]]], ["Learn", [["/docs/start", "How it works"], ["/docs", "Full guide"], ["/docs/fees", "Fees"], ["/docs/results", "Results"], ["/docs/contracts", "Smart contracts"]]], ["Help", [["/docs/help", "Problems and answers"], ["/docs/safety", "Safety and risks"], ["/terms", "Terms and privacy"]]]] as [string, [string, string][]][]).map(([h, l]) => <nav key={h} aria-label={h}><h3>{h}</h3>{l.map(([to, t]) => <Link key={to} to={to}>{t}</Link>)}{h === "Help" && <a href="https://x.com/Creditvote" target="_blank" rel="noopener noreferrer">@Creditvote on X</a>}</nav>)}</div>

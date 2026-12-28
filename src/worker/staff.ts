@@ -148,7 +148,7 @@ export async function vote(db: D1Database, who: Staff, id: number, answer: strin
 }
 
 const RULE: Partial<Record<keyof Settings, (v: string) => boolean>> = {
-  real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453" || v === "84532",
+  real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453",
   contract: (v) => v === "" || isAddress(v, {strict: false}), approvals: (v) => /^[1-5]$/.test(v),
   front: () => false, signin: (v) => v === "" || /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(v), start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
 };

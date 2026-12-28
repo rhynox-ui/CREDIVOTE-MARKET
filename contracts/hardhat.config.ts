@@ -15,7 +15,7 @@ subtask(TASK_COMPILE_SOLIDITY_GET_SOLC_BUILD, async (args: {solcVersion: string}
 
 const config: HardhatUserConfig = {
   solidity: {version: SOLC, settings: {optimizer: {enabled: true, runs: 200}, evmVersion: "cancun", viaIR: true}},
-  networks: {hardhat: {chainId: Number(process.env.CHAIN_ID ?? 31337)}}, // CHAIN_ID=84532 npx hardhat node: a local stand-in for Base Sepolia
+  networks: {hardhat: {chainId: Number(process.env.CHAIN_ID ?? 31337)}}, // CHAIN_ID=8453 npx hardhat node: a local stand-in for Base
   mocha: {timeout: 300_000},
 };
 export default config;

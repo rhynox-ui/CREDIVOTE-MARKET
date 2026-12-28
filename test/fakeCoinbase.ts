@@ -1,7 +1,7 @@
 // Stands in for Coinbase's sign-in when the browser journey is tested on this machine (vite build --mode fake). Never part of the real site.
 import {createWalletClient, http} from "viem";
 import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
-import {baseSepolia} from "viem/chains";
+import {base} from "viem/chains";
 const get = () => JSON.parse(localStorage.getItem("fake") ?? "null") as {email: string; google: boolean} | null;
 const account = () => { const k = localStorage.getItem("fake.key") ?? generatePrivateKey(); localStorage.setItem("fake.key", k); return privateKeyToAccount(k as `0x${string}`); };
 let state: ((x: unknown) => void)[] = [], now: unknown = null;
@@ -22,8 +22,8 @@ export async function getCurrentUser() { const g = get()!; return {evmAccountObj
 export const signEvmMessage = async ({message}: {message: string}) => { if (!get()) throw new Error("signed out"); return {signature: await account().signMessage({message})}; };
 export async function sendEvmTransaction({transaction, network}: {transaction: Record<string, unknown>; network: string}) {
   if (!get()) throw new Error("signed out");
-  if (network !== "base-sepolia") throw new Error("wrong network");
-  return {transactionHash: await createWalletClient({account: account(), chain: baseSepolia, transport: http()}).sendTransaction(transaction as never)};
+  if (network !== "base") throw new Error("wrong network");
+  return {transactionHash: await createWalletClient({account: account(), chain: base, transport: http()}).sendTransaction(transaction as never)};
 }
 export async function createEvmKeyExportIframe({target, onStatusUpdate}: {target: HTMLElement; onStatusUpdate: (s: string) => void}) { const b = document.createElement("button"); b.textContent = "Copy private key"; b.onclick = () => onStatusUpdate("success"); target.append(b as never); return {cleanup: () => b.remove()}; }
 export type OAuthFlowState = {status?: string};

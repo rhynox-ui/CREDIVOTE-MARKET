@@ -49,13 +49,13 @@ export async function owner(id: string): Promise<Owner | null> {
 interface Tx { to?: Address; data?: Hex; value?: Hex }
 /** Speaks the same language as a browser wallet, so trading, collecting and signing in use the very same code. */
 export function provider(address: Address, chainId: number): EIP1193Provider {
-  let chain = chainId, last = {n: -1, chain: 0, at: 0};
+  const chain = chainId; let last = {n: -1, chain: 0, at: 0};
   const send = async (t: Tx) => {
     const c = reader(chain), value = BigInt(t.value ?? 0);
     const p = await c.prepareTransactionRequest({account: address, chain: chainOf(chain), type: "eip1559", to: t.to, data: t.data, value} as never) as unknown as {nonce: number; gas: bigint; maxFeePerGas: bigint; maxPriorityFeePerGas: bigint};
     // Base answers from many machines, and one may not have seen the transaction of a second ago.
     const nonce = last.chain === chain && Date.now() - last.at < 60_000 ? Math.max(p.nonce, last.n + 1) : p.nonce;
-    const {transactionHash} = await sendEvmTransaction({evmAccount: address, network: chain === 8453 ? "base" : "base-sepolia", transaction: {chainId: chain, type: "eip1559", ...(t.to ? {to: t.to} : {}), ...(t.data ? {data: t.data} : {}), value, nonce, gas: p.gas * 12n / 10n, maxFeePerGas: p.maxFeePerGas, maxPriorityFeePerGas: p.maxPriorityFeePerGas}});
+    const {transactionHash} = await sendEvmTransaction({evmAccount: address, network: "base", transaction: {chainId: chain, type: "eip1559", ...(t.to ? {to: t.to} : {}), ...(t.data ? {data: t.data} : {}), value, nonce, gas: p.gas * 12n / 10n, maxFeePerGas: p.maxFeePerGas, maxPriorityFeePerGas: p.maxPriorityFeePerGas}});
     last = {n: nonce, chain, at: Date.now()};
     return transactionHash;
   };
@@ -63,7 +63,7 @@ export function provider(address: Address, chainId: number): EIP1193Provider {
     switch (method) {
       case "eth_accounts": case "eth_requestAccounts": return [address];
       case "eth_chainId": return toHex(chain);
-      case "wallet_switchEthereumChain": { const n = Number((params[0] as {chainId: string}).chainId); if (n !== 8453 && n !== 84532) throw new Error("This wallet works on Base only."); chain = n; return null; }
+      case "wallet_switchEthereumChain": { const n = Number((params[0] as {chainId: string}).chainId); if (n !== chain) throw new Error("This wallet works on Base only."); return null; }
       case "personal_sign": { const m = params[0] as string; return (await signEvmMessage({evmAccount: address, message: isHex(m) ? hexToString(m) : m})).signature; }
       case "eth_sendTransaction": return send(params[0] as Tx);
       default: throw Object.assign(new Error(`${method} is not supported.`), {code: 4200});

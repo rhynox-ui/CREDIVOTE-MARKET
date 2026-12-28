@@ -3,7 +3,7 @@ import {useEffect, useState, type ReactNode} from "react";
 import {buy, price, sell} from "../shared/math.ts";
 import {CATEGORIES, FEE_RATES, type Category} from "../shared/types.ts";
 import {Link, signLabel, useApp} from "./ui.tsx";
-import {chainName, scan} from "./wallet.ts";
+import {NETWORK, SCAN} from "./wallet.ts";
 
 const slug = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 const H = ({children: t}: {children: string}) => <h2 id={slug(t)}><a href={`#${slug(t)}`}>{t}</a></h2>;
@@ -174,7 +174,7 @@ function Contracts() {
   const {config} = useApp();
   return <><p className="lead-p">For developers, and for anyone who wants to check our claims. Two contracts do everything on the USDC side.</p>
     <Table head={["Contract", "Job"]} rows={[["ConditionalTokens (vault)", <>Holds all USDC and issues the shares. Published by <Out to="https://github.com/gnosis/conditional-tokens-contracts">Gnosis</Out>, also used by Polymarket, deployed unchanged.</>], ["CredivoteMarket", "Prices, approvers, results and fees. Written by us."]]} />
-    <p>{config.contract ? <>CredivoteMarket on {chainName(config.chainId)}: <Out to={`${scan(config.chainId)}/address/${config.contract}`}><code>{config.contract}</code></Out>. Its <code>vault()</code> function gives the vault's address.</> : "They are not deployed yet. The addresses will appear here."} The source code is <Out to="https://github.com/rhynox-ui/CREDIVOTE-MARKET">on GitHub</Out>.</p>
+    <p>{config.contract ? <>CredivoteMarket on {NETWORK}: <Out to={`${SCAN}/address/${config.contract}`}><code>{config.contract}</code></Out>. Its <code>vault()</code> function gives the vault's address.</> : "They are not deployed yet. The addresses will appear here."} The source code is <Out to="https://github.com/rhynox-ui/CREDIVOTE-MARKET">on GitHub</Out>.</p>
     <H>Where the money is</H>
     <p>One USDC in the vault makes one Yes and one No. That is the only way shares come into being, so every pair is backed in full at all times. The pool is funded by whoever opens the question, and that seed is at risk like any trader's money.</p>
     <H>Calls</H>

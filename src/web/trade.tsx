@@ -53,6 +53,6 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
       : <button className="btn main wide" disabled={!!busy || !get || amount > most || (config.paused && !real) || (real && buying && !adult)} onClick={go}>{busy || (amount > most ? (buying ? "Not enough" : "Not that many shares") : `${buying ? "Buy" : "Sell"} ${side ? "Yes" : "No"}`)}</button>}
     {real && signedIn && chain.d && (amount > most && buying || chain.d.low) && <Link to="/wallet" className="btn line wide">{amount > most && buying ? "Add USDC" : "Add a little ETH for the network fee"}</Link>}
     {!signedIn && !real && <button className="btn soft wide" onClick={() => ask("join")}>Or join free with {config.start.toLocaleString("en")} points</button>}
-    <p className="mute">{real ? config.chainId === 8453 ? "Real USDC on Base. Only use what you can afford to lose." : "Test USDC on the Base test network. It is not real money." : "Free points. They have no money value and can't be cashed out."}</p>
+    <p className="mute">{real ? "Real USDC on Base. Only use what you can afford to lose." : "Free points. They have no money value and can't be cashed out."}</p>
   </aside>;
 }

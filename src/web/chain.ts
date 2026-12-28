@@ -1,6 +1,6 @@
 // Everything that talks to Base. It loads only when it is needed, so the first page stays small.
 import {createPublicClient, encodeAbiParameters, parseAbi, createWalletClient, custom, erc20Abi, getAddress, http, isAddress, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
-import {base, baseSepolia} from "viem/chains";
+import {base} from "viem/chains";
 import artifact from "../contract/artifact.json";
 import {wallet} from "./wallet.ts";
 import {refText, type EventView} from "../shared/types.ts";
@@ -8,8 +8,9 @@ import {refText, type EventView} from "../shared/types.ts";
 export const ABI = artifact.abi as Abi;
 /** The vault that holds the money (Gnosis Conditional Tokens), with our contract's errors so they can be explained. */
 const VAULT = [...parseAbi(["function safeTransferFrom(address from,address to,uint256 id,uint256 value,bytes data)", "function safeBatchTransferFrom(address from,address to,uint256[] ids,uint256[] values,bytes data)"]), ...ABI.filter((x) => x.type === "error")] as Abi;
-export const USDC: Record<number, Address> = {8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", 84532: "0x036CbD53842c5426634e7929541eC2318f3dCF7e"};
-export const chainOf = (id: number) => (id === 8453 ? base : baseSepolia);
+export const USDC: Record<number, Address> = {8453: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913"};
+/** Base, the only network we use. */
+export const chainOf = (id: number) => { if (id !== base.id) throw new Error("This works on Base only."); return base; };
 export const reader = (id: number) => createPublicClient({chain: chainOf(id), transport: http()});
 
 export {getAddress};
