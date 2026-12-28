@@ -168,7 +168,7 @@ export async function preview(page: string, env: Env, url: URL) {
       about = e.done ? `Result: ${e.multi ? e.markets.find((m) => m.result === 1)?.label ?? "void" : ["", "Yes", "No", "Void"][e.markets[0]!.result]}.` : `${top.slice(0, 3).map(say).join(" · ")}. What do you think? Trade with free points on Credivote Market.`;
     }
   }
-  const tag = `<meta property="og:title" content="${html(title)}"><meta property="og:description" content="${html(about)}"><meta property="og:type" content="website"><meta property="og:url" content="${html(url.origin + url.pathname)}"><meta property="og:image" content="${url.origin}/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`;
+  const tag = `<meta property="og:title" content="${html(title)}"><meta property="og:description" content="${html(about)}"><meta name="twitter:site" content="@Creditvote"><meta property="og:type" content="website"><meta property="og:url" content="${html(url.origin + url.pathname)}"><meta property="og:image" content="${url.origin}/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`;
   return page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(title)}${id && title !== "Credivote Market" ? " | Credivote Market" : ""}</title>`).replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${html(about)}">`).replace("<!--share-->", () => tag);
 }
 
