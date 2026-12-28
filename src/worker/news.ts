@@ -21,10 +21,14 @@ export const FEEDS: {name: string; host: string; url: string; about?: Category}[
 // Checked in this order, so "Obi's aide on a disputed bank account" is politics and not the economy.
 const WORDS: [Category, string][] = [
   ["Economy", "british pound|exchange rate|gdp|inflation|world bank"],
+  ["Weather", "nimet|rain|rainfall|rainstorm|flood|floods|flooding|heatwave|harmattan|thunderstorms?|windstorm|weather"],
+  ["Geopolitics", "ecowas|african union|united nations|coup|ceasefire|sahel|foreign affairs minister|minister of foreign affairs"],
   ["Politics", "inec|election|elections|elected|electoral|electorate|tinubu|shettima|atiku|(?<!mikel )obi|(?<!mikel )obi's|kwankwaso|makinde|sandy onor|oshiomhole|wike|el-rufai|akpabio|jonathan|obasanjo|apc|pdp|adc|ndc|apm|nnpp|labour party|defects?|defectors?|governor|governors|govs?|governorship|senate|senator|senators|lawmakers?|house of reps|national assembly|presidency|president|presidential|minister|commissioner|police|campaign|rally|ballot|voters?|votes?|pvc|polling|tribunal|aso rock"],
   ["Sports", "super eagles|super falcons|npfl|afcon|wafcon|nff|caf|fifa|osimhen|lookman|iwobi|ndidi|chukwueze|mikel obi|premier league|champions league|world cup|football|footballer|coach|striker|midfielder|defender|goalkeeper|la liga|arsenal|chelsea|manchester united|manchester city|man utd|man city|liverpool|boxing(?! day)|boxer|anthony joshua|athletics|olympics|basketball|d'tigress|d'tigers"],
   ["Crypto", "bitcoin|btc|ethereum|crypto|cryptocurrency|stablecoin|stablecoins|usdt|cngn|blockchain|binance|crypto tokens?"],
-  ["Economy", "naira|cbn|inflation|petrol|fuel|dangote|refinery|nnpc|nnpcl|dollar|exchange rate|interest rate|gdp|ngx|stocks?|eurobond|budget|tax|taxes|firs|oil price|crude|electricity|tariff|nbs|subsidy|minimum wage|bank|banks|borrowing|debt"],
+  ["Tech", "artificial intelligence|ai|startup|startups|starlink|openai|chatgpt|google|whatsapp|tiktok|microsoft|broadband|5g|nitda|nin|cybersecurity|fintech|fintechs|mtn|airtel"],
+  ["Finance", "ngx|stocks?|stock market|shares|shareholders|dividends?|eurobonds?|bonds?|treasury bills|investors|ipo|market capitalisation"],
+  ["Economy", "naira|cbn|inflation|petrol|fuel|dangote|refinery|nnpc|nnpcl|dollar|exchange rate|interest rate|gdp|budget|tax|taxes|firs|oil price|crude|electricity|tariff|nbs|subsidy|minimum wage|bank|banks|borrowing|debt"],
   ["Culture", "headies|bbnaija|big brother|grammys?|afrobeats?|burna boy|wizkid|davido|tems|rema|asake|ayra starr|funke akindele|nollywood|box office|box-office|album|singer|actress|actor"],
 ];
 const HOME = "n\\d[\\d.,]*|₦\\d[\\d.,]*|nigeria|nigerias?|nigerians?|nigeria's|naira|abuja|fct|inec|efcc|icpc|cbn|nnpcl?|ngx|firs|tinubu|atiku|obi|kwankwaso|shettima|makinde|wike|apc|pdp|adc|ndc|nnpp|aso rock|super eagles|super falcons|nollywood|bbnaija|dangote|" + STATES.filter((x) => x !== "FCT Abuja").join("|");

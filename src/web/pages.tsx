@@ -1,36 +1,51 @@
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {CATEGORIES, type Act, type EventView, type Leader, type Profile} from "../shared/types.ts";
 import {ago, api, date, pct, pts, store, usd, type EventPage, type Me} from "./api.ts";
 import {Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
-import {Elections, StatsBar, Why} from "./election.tsx";
-import {Top} from "./hero.tsx";
+import {StatsBar} from "./election.tsx";
+import {Deck} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
 import {collectUsdc, object, read, scan, write} from "./wallet.ts";
 
 /** A subject picked in the menu: /?s=Politics */
 const subject = () => { const s = new URLSearchParams(location.search).get("s") ?? ""; return [...CATEGORIES, "Saved"].includes(s) ? s : "All"; };
+const TABS = [["top", "Trending"], ["move", "Moving"], ["new", "New"], ["soon", "Ending soon"]] as const;
+type Tab = (typeof TABS)[number][0];
+const WEEK = "Ends this week";
 export function Home() {
-  const {events, news, mode, saved, config, me, ask, front} = useApp(), [cat, setCat] = useState(subject), [q, setQ] = useState(""), [sort, setSort] = useState("top");
-  useEffect(() => { const f = () => { setCat(subject()); document.getElementById("markets")?.scrollIntoView(); }; addEventListener("cv-cat", f); if (subject() !== "All") f(); return () => removeEventListener("cv-cat", f); }, []);
-  const all = events.filter((e) => mode === "points" || e.markets.some((m) => m.chain));
-  const vol = (e: (typeof all)[number]) => view(e, mode).volume;
-  // State questions have their own section; a search still finds them.
-  const list = all.filter((e) => (!e.state || q.trim() || sort === "done" || cat === "Saved") && (cat === "Saved" ? sort === "done" ? !isOpen(e) : true : sort === "done" ? !isOpen(e) : isOpen(e)) && (cat === "All" || (cat === "Saved" ? saved.includes(e.id) : e.category === cat)) && `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(q.trim().toLowerCase()))
-    .sort((a, b) => sort === "soon" ? a.closesAt - b.closesAt : sort === "new" ? b.createdAt - a.createdAt : sort === "done" ? b.closesAt - a.closesAt : vol(b) - vol(a));
-  const plain = cat === "All" && !q && sort === "top";
+  const {events, news, mode, saved, config, me, ask} = useApp(), [cat, setCat] = useState(subject), [q, setQ] = useState(""), [tab, setTab] = useState<Tab>("top"), [done, setDone] = useState(false), [topic, setTopic] = useState(""), [tools, setTools] = useState(false), [show, setShow] = useState(12);
+  useEffect(() => { const f = () => { setCat(subject()); setTab("top"); setTopic(""); setTimeout(() => subject() === "All" ? document.getElementById("markets")?.scrollIntoView() : scrollTo(0, 0)); }; addEventListener("cv-cat", f); if (location.search.includes("s=")) f(); return () => removeEventListener("cv-cat", f); }, []);
+  useEffect(() => setShow(12), [cat, q, tab, done, topic]);
+  const row = useRef<HTMLElement>(null);
+  useEffect(() => { const b = row.current?.querySelector<HTMLElement>(".on"); if (b) row.current!.scrollTo({left: b.offsetLeft - 60}); }, [cat, tab]);
+  const all = events.filter((e) => mode === "points" || e.markets.some((m) => m.chain)), word = q.trim().toLowerCase();
+  const vol = (e: EventView) => view(e, mode).volume, moved = (e: EventView) => Math.max(...view(e, mode).ms.map((x) => Math.abs(x.change)));
+  // The 37 state questions are on the elections page; a search still finds them.
+  const base = all.filter((e) => (!e.state || word || done || cat === "Saved" || topic === "Saved") && (isOpen(e) !== done || ((cat === "Saved" || topic === "Saved") && !done)));
+  const inCat = (e: EventView) => cat === "All" || (cat === "Saved" ? saved.includes(e.id) : e.category === cat), week = (e: EventView) => isOpen(e) && e.closesAt * 1000 < Date.now() + 7 * 86400_000;
+  const words = (e: EventView) => e.keywords.split(",").map((k) => k.trim()).filter(Boolean), on = (e: EventView, t: string) => !t || (t === WEEK ? week(e) : t === "Saved" ? saved.includes(e.id) : words(e).some((k) => k.toLowerCase() === t.toLowerCase()));
+  // The buttons under the title: what the questions on show are about, the most traded first.
+  const here = base.filter(inCat), hot = new Map<string, {name: string; n: number; vol: number}>();
+  for (const e of here) for (const k of words(e)) { const x = hot.get(k.toLowerCase()) ?? {name: k[0]!.toUpperCase() + k.slice(1), n: 0, vol: 0}; x.n++; x.vol += vol(e); hot.set(k.toLowerCase(), x); }
+  const topics = ["", ...(here.some(week) ? [WEEK] : []), ...[...hot.values()].filter((x) => x.n < here.length || here.length === 1).sort((a, b) => b.n - a.n || b.vol - a.vol).slice(0, 10).map((x) => x.name), ...(cat === "All" ? ["Saved"] : [])];
+  const list = base.filter((e) => inCat(e) && on(e, topic) && (tab !== "move" || moved(e) >= 0.01) && `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(word))
+    .sort((a, b) => done ? b.closesAt - a.closesAt : tab === "soon" ? a.closesAt - b.closesAt : tab === "new" ? b.createdAt - a.createdAt : tab === "move" ? moved(b) - moved(a) : vol(b) - vol(a));
+  const plain = cat === "All" && !word && !done && !topic && tab === "top", head = cat === "All" && tab === "top", stories = cat === "All" ? news : news.filter((n) => n.category === cat);
   // On the first view the random ones get their own section, so they are not listed twice.
-  const random = plain ? list.filter((e) => e.category === "Random") : [], main = plain ? list.filter((e) => e.category !== "Random") : list;
+  const random = plain ? list.filter((e) => e.category === "Random") : [], main = plain && random.length < list.length ? list.filter((e) => e.category !== "Random") : list, extra = main === list ? [] : random;
+  const pick = (k: Tab, c: string) => { setTab(k); setCat(c); setTopic(""); setDone(false); scrollTo(0, 0); };
   return <>
-    {plain && <><Top front={front} />{all.length > 0 && <StatsBar />}</>}
-    {plain && !all.length ? <div className="note" id="markets"><b>The first questions open soon.</b><p>Set up your account now and you start with {config.start.toLocaleString("en")} free points.</p><span className="chips">{!me && <button className="go-in" onClick={() => ask("wallet")}>Connect wallet</button>}<Link to="/docs/start" className="btn line">Read how it works</Link></span></div> : <>
-    {plain && <h2 className="openq">Open questions</h2>}
-    <nav className="cats" id="markets" aria-label="Subjects">{["All", ...CATEGORIES, "Saved"].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
-    <div className="find"><input type="search" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
-      <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order"><option value="top">Most traded</option><option value="new">Newest</option><option value="soon">Closing soon</option><option value="done">Finished</option></select></div>
-    {main.length ? <div className="cards">{main.map((e) => <Card key={e.id} e={e} />)}</div> : random.length ? null : <p className="empty">{cat === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}</>}
-    {random.length > 0 && <section><header className="h"><h2>Random</h2>{random.length > 6 && <Link to="/?s=Random">See all {random.length}</Link>}</header><p className="sub">Weather, light, holidays, anything we find interesting.</p><div className="cards">{random.slice(0, 6).map((e) => <Card key={e.id} e={e} />)}</div></section>}
-    {plain && news.length > 0 && <section><header className="h"><h2>What's happening in Nigeria</h2><Link to="/news">See all</Link></header><News lead list={news.slice(0, 5)} /></section>}
-    {plain && <><Elections /><Why /></>}
+    <h1 className="hide">Credivote Market</h1>
+    <nav className="sub-top" ref={row} aria-label="Lists">{TABS.map(([k, t]) => <button key={k} aria-pressed={k === tab && cat === "All"} className={k === tab && cat === "All" ? "on" : ""} onClick={() => pick(k, "All")}>{t}</button>)}<Link to="/elections">Elections</Link>{CATEGORIES.map((c) => <button key={c} aria-pressed={c === cat} className={c === cat ? "on" : ""} onClick={() => pick("top", c)}>{c}</button>)}</nav>
+    {head && !word && !done && <Deck />}
+    {!all.length ? <div className="note" id="markets"><b>The first questions open soon.</b><p>Set up your account now and you start with {config.start.toLocaleString("en")} free points.</p><span className="chips">{!me && <button className="go-in" onClick={() => ask("wallet")}>Connect wallet</button>}<Link to="/docs/start" className="btn line">Read how it works</Link></span></div> : <section className="market" id="markets">
+      <header className="h"><h2>{done ? "Finished" : cat !== "All" ? cat : tab === "top" ? "All markets" : tab === "move" ? "Moving today" : tab === "new" ? "Newest" : "Ending soon"}</h2><button className={`tool ${tools ? "on" : ""}`} aria-label="Filter" aria-expanded={tools} onClick={() => { setTools(!tools); if (tools) { setQ(""); setDone(false); } }}><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M3 8h9m6 0h3M3 16h3m6 0h9M15 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM9 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg></button></header>
+      {tools && <div className="find"><input type="search" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" /><select value={done ? "done" : "open"} onChange={(e) => setDone(e.target.value === "done")} aria-label="Show"><option value="open">Open</option><option value="done">Finished</option></select></div>}
+      {topics.length > 1 && <nav className="cats" aria-label="Topics">{topics.map((t) => <button key={t} aria-pressed={t === topic} className={t === topic ? "on" : ""} onClick={() => setTopic(t)}>{t || "All"}</button>)}</nav>}
+      {main.length ? <div className="cards">{main.slice(0, show).map((e) => <Card key={e.id} e={e} />)}</div> : <p className="empty">{cat === "Saved" || topic === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : tab === "move" ? "No chance has moved today yet." : cat !== "All" ? `No open questions about ${cat === "Random" ? "random things" : cat.toLowerCase()} yet. New ones are added often.` : "Nothing here yet."}</p>}
+      {main.length > show && <button className="btn line wide" onClick={() => setShow(show + 24)}>Show more</button>}</section>}
+    {extra.length > 0 && <section><header className="h"><h2>Random</h2>{extra.length > 6 && <Link to="/?s=Random">See all {extra.length}</Link>}</header><div className="cards">{extra.slice(0, 6).map((e) => <Card key={e.id} e={e} />)}</div></section>}
+    {(plain || (cat !== "All" && !word && !done && !topic)) && stories.length > 0 && <section><header className="h"><h2>{cat === "All" ? "What's happening in Nigeria" : `${cat} news`}</h2><Link to="/news">See all</Link></header><News lead list={stories.slice(0, 5)} /></section>}
   </>;
 }
 
@@ -40,7 +55,7 @@ export function NewsPage() {
   const one = moves.filter((x, i) => moves.findIndex((y) => y.e.id === x.e.id) === i).slice(0, 6), list = d?.news.filter((n) => cat === "All" || n.category === cat) ?? [];
   return <><h1>News</h1><p className="sub">Nigerian headlines and crypto news, next to what people think will happen.</p>
     {one.length > 0 && <section><h2>Moving today</h2><ul className="moves">{one.map(({e, m, p, change}) => <li key={e.id}><Link to={`/q/${e.id}`}><span>{e.icon || "🗳️"} {e.title}{m.label && <small>{m.label}</small>}</span><b>{pct(p)}</b><Change v={change} /></Link></li>)}</ul></section>}
-    <section><h2>Headlines</h2><nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES.filter((c) => c !== "Random")].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
+    <section><h2>Headlines</h2><nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES.filter((c) => d?.news.some((n) => n.category === c))].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
       {err ? <p className="empty">{err}</p> : !d ? <p className="empty">Loading…</p> : list.length ? <><News lead list={list.slice(0, show)} />{list.length > show && <button className="btn line wide" onClick={() => setShow(show + 20)}>Show more</button>}</> : <p className="empty">No headlines here yet. New ones come in every few minutes.</p>}</section></>;
 }
 
@@ -156,7 +171,7 @@ export function Leaders() {
 
 export function ActivityPage() {
   const {d, err} = useLoad(() => api<{trades: Act[]}>("activity"), [], 10_000);
-  return <div className="slim"><h1>Activity</h1><p className="sub">Every trade made with free points, newest first.</p>{!d ? <p className="empty">{err || "Loading…"}</p> : d.trades.length ? <Trades list={d.trades} event /> : <p className="empty">No trades yet. Be the first.</p>}</div>;
+  return <div className="slim"><h1>Activity</h1><p className="sub">Every trade made with free points, newest first.</p><StatsBar />{!d ? <p className="empty">{err || "Loading…"}</p> : d.trades.length ? <Trades list={d.trades} event /> : <p className="empty">No trades yet. Be the first.</p>}</div>;
 }
 
 /** Profit day by day. The figures beside it carry the exact numbers. */

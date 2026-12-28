@@ -105,11 +105,13 @@ export function Change({v}: {v: number}) {
 }
 export const RESULT = ["", "Yes", "No", "Void"];
 
+/** How likely Yes is, as a dial. */
+const Dial = ({p}: {p: number}) => <span className="dial"><svg viewBox="0 0 64 36" width="64" height="36" aria-hidden="true"><path d="M5 33a27 27 0 0 1 54 0" pathLength="100" /><path d="M5 33a27 27 0 0 1 54 0" pathLength="100" strokeDasharray={`${Math.max(1, p * 100)} 200`} className="v" /></svg><b>{pct(p)}</b><small>chance</small></span>;
 export function Card({e}: {e: EventView}) {
   const {mode} = useApp(), v = view(e, mode), first = v.ms[0]!, to = `/q/${e.id}`;
   return <article className="card">
-    <Link to={to} className="card-t"><span className="ico">{e.icon || "🗳️"}</span><h3>{e.title}</h3>{!e.multi && <span className="big">{pct(first.p)}<small>chance</small></span>}</Link>
-    {e.multi ? <ul>{v.top.slice(0, 3).map(({m, p}) => <li key={m.id}><span>{m.label}{m.result === 1 && " ✓"}</span><b>{pct(p)}</b>{isOpen(e) && <><Link to={`${to}?m=${m.id}&side=yes`} className="mini yes">Yes</Link><Link to={`${to}?m=${m.id}&side=no`} className="mini no">No</Link></>}</li>)}</ul>
+    <Link to={to} className="card-t"><span className="ico">{e.icon || "🗳️"}</span><h3>{e.title}</h3>{!e.multi && <Dial p={first.p} />}</Link>
+    {e.multi ? <ul>{v.top.slice(0, 2).map(({m, p}) => <li key={m.id}><span>{m.label}{m.result === 1 && " ✓"}</span><b>{pct(p)}</b>{isOpen(e) && <><Link to={`${to}?m=${m.id}&side=yes`} className="mini yes">Yes</Link><Link to={`${to}?m=${m.id}&side=no`} className="mini no">No</Link></>}</li>)}</ul>
       : e.done ? <p className="result">Result: {RESULT[first.m.result]}</p> : isOpen(e) ? <div className="pair"><Link to={`${to}?m=${first.m.id}&side=yes`} className="btn yes">Yes {pct(first.p)}</Link><Link to={`${to}?m=${first.m.id}&side=no`} className="btn no">No {pct(1 - first.p)}</Link></div> : <p className="result">Waiting for the result</p>}
     <footer><span>{money(mode, v.volume)} traded</span><span>{e.category}</span>{!e.multi && <Change v={first.change} />}<Star id={e.id} /></footer>
   </article>;

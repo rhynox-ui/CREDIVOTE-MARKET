@@ -14,7 +14,7 @@ const inState = (events: EventView[], mode: Mode, state: string) => events.find(
 const Party = ({p}: {p: string}) => p ? <i className="party" style={{color: PARTY[p]}}>{p}</i> : null;
 const Face = ({name, party}: {name: string; party: string}) => <span className="face" style={{background: PARTY[party] ?? "#4d6355"}} aria-hidden="true">{name.split(" ").map((x) => x[0]).slice(0, 2).join("")}</span>;
 
-const ICON = {chart: "M4 19V10m5 9V5m5 14v-7m5 7V8", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3 2", people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-6 9c0-4 3-6 6-6s6 2 6 6M16 4.500a3.5 3.5 0 0 1 0 6.500m2 3.500c2 .8 3 2.8 3 5.5", layers: "M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5", target: "M12 3a9 9 0 1 0 9 9M12 8a4 4 0 1 0 4 4M12 12l8-8m-3 0h3v3", bolt: "M13 2L5 14h6l-1 8 8-12h-6z", shield: "M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zm-3.5 9l2.5 2.5 4.5-5"};
+const ICON = {chart: "M4 19V10m5 9V5m5 14v-7m5 7V8", clock: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 4v5l3 2", people: "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zm-6 9c0-4 3-6 6-6s6 2 6 6M16 4.500a3.5 3.5 0 0 1 0 6.500m2 3.500c2 .8 3 2.8 3 5.5", layers: "M12 3l9 5-9 5-9-5zM3 12.500l9 5 9-5M3 17l9 5 9-5"};
 const Icon = ({d}: {d: keyof typeof ICON}) => <svg viewBox="0 0 24 24" width="34" height="34" aria-hidden="true"><path d={ICON[d]} /></svg>;
 
 export function StatsBar() {
@@ -23,10 +23,6 @@ export function StatsBar() {
   if (mode === "points") rows.push(["clock", "Traded in the last 24 hours", money(mode, stats.today)], ["people", "Traders", stats.traders.toLocaleString("en")]);
   rows.push(["layers", "Open questions", String(open.length)]);
   return <dl className="bar">{rows.map(([i, k, v, more]) => <div key={k}><Icon d={i} /><span><dt>{k}</dt><dd>{v} {more && <small>{more}</small>}</dd></span></div>)}</dl>;
-}
-
-export function Why() {
-  return <ul className="bar why">{([["target", "All of Nigeria", "Sport, money, music, weather, politics and more."], ["bolt", "Live chances", "The numbers move with every trade."], ["shield", "Clear results", "Each question names the source that settles it."], ["layers", "Sell any time", "Leave a question before it closes."]] as const).map(([i, k, v]) => <li key={k}><Icon d={i} /><span><b>{k}</b><small>{v}</small></span></li>)}</ul>;
 }
 
 function rows(e: EventView | undefined, mode: Mode) {
@@ -70,7 +66,6 @@ export function StatesPage() {
 
 /** The election has its own section. Everything else on the site is about all of Nigeria. */
 const Panels = () => { const {events, mode} = useApp(), any = events.some((e) => e.state && shown(e, mode)); return <div className={any ? "three" : "three duo"}><Candidates /><StateMap />{any && <LiveStates />}</div>; };
-export const Elections = () => <section><header className="h"><h2>2027 elections</h2><Link to="/elections">See all</Link></header><Panels /></section>;
 export function ElectionsPage() {
   return <><h1>2027 elections</h1><p className="sub">Who becomes president, and who gets the most votes in each state. <Link to="/candidates">Candidates</Link> · <Link to="/states">States</Link></p>
     <Countdown title="Presidential election day" at={VOTING} over="Trading on the presidential election has closed. Results come from INEC." /><Panels /></>;

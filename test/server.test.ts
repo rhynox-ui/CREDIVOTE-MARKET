@@ -350,7 +350,7 @@ test("news: Nigerian stories in the right place, other countries' politics left 
     ["Stampedes: Ex-humanitarian affairs director proposes token system for food distribution", null], ["British pound holds near N1,787 following President Trump\u2019s Cuba strike", "Economy"],
     ["CAF to announce 2028 AFCON host before February ends", "Sports"], ["Anthony Joshua returns to boxing", "Sports"], ["Tinubu meets French president in Abuja", "Politics"],
     ["Bitcoin falls as US stocks slide", "Crypto"], ["Funke Akindele\u2019s \u2018The Four\u2019 grosses N1.23 billion, sets new Nollywood box-office records", "Culture"],
-    ["2027: Atiku, ADC dismiss claims of phone ban at polling units", "Politics"], ["Mikel Obi speaks on Super Eagles", "Sports"], ["FG tests new petrol in Lagos, Abuja", "Economy"]];
+    ["2027: Atiku, ADC dismiss claims of phone ban at polling units", "Politics"], ["Mikel Obi speaks on Super Eagles", "Sports"], ["NiMet predicts three days of rain in Lagos", "Weather"], ["ECOWAS leaders meet in Abuja", "Geopolitics"], ["Starlink raises prices in Nigeria", "Tech"], ["NGX gains N300bn as investors buy bank stocks", "Finance"], ["Google opens new US office", null], ["FG tests new petrol in Lagos, Abuja", "Economy"]];
   for (const [t, c] of say) assert.equal(classify(t), c, t);
 });
 test("news pictures: from the feed, else from the story's page, never unsafe", async () => {
@@ -418,6 +418,7 @@ test("crypto news: every story of a crypto site counts, adverts don't, and it ne
   await readNews(x.db, at("Cointelegraph"), feed(item("Ad", "https://cointelegraph.com/sponsored/x") + Array.from({length: 30}, (_, i) => item(`Solana story ${i}`, `https://cointelegraph.com/news/${i}`)).join("")));
   const all = (await x.call("news")).news, home = (await x.call("home")).news, crypto = (l: any[]) => l.filter((n) => n.category === "Crypto").length;
   assert.deepEqual([crypto(all), all.length, crypto(home), home.length], [15, 16, 3, 4]);
+  assert.equal((await x.call("staff/desk", null, x.boss)).settings["fee.Weather"], "500");
   // The same story in the paper's main feed must not take it out of Crypto or delete it.
   const same = item("Quidax gets its licence", "https://nairametrics.com/q");
   await readNews(x.db, at("Nairametrics Crypto"), feed(same)); await readNews(x.db, at("Nairametrics"), feed(same));

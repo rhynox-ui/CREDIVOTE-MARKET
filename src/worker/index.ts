@@ -70,7 +70,7 @@ let front: {db: D1Database; at: number; v: object} | null = null;
 async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
-  const v = {front: staff.frontOf((await settings(db)).front), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, mixed(3), 12)};
+  const v = {front: staff.frontOf((await settings(db)).front), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: await news(db, mixed(3), 30)};
   front = {db, at: Date.now(), v};
   return v;
 }
