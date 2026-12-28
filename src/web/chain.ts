@@ -1,5 +1,5 @@
 // Everything that talks to Base. It loads only when it is needed, so the first page stays small.
-import {createPublicClient, encodeAbiParameters, parseAbi, createWalletClient, custom, erc20Abi, getAddress, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
+import {createPublicClient, encodeAbiParameters, encodeDeployData, formatEther, parseAbi, createWalletClient, custom, erc20Abi, getAddress, keccak256, parseEventLogs, toBytes, type Abi, type Address, type Hex} from "viem";
 import {base} from "viem/chains";
 import artifact from "../contract/artifact.json";
 import {store} from "./api.ts";
@@ -116,6 +116,14 @@ export async function openOnBase(chainId: number, contract: string, e: EventView
   store.set(key, null);
 }
 
+/** Sends a new contract. The gas is worked out here over our own connection: some wallet apps refuse to do it for something this big. */
+async function create(chainId: number, abi: Abi, bytecode: Hex, args: unknown[] = []) {
+  const c = await signer(chainId), r = reader(chainId), data = encodeDeployData({abi, bytecode, args});
+  const [need, price, have] = await Promise.all([r.estimateGas({account: c.account.address, data}).catch(() => 0n), r.getGasPrice().catch(() => 0n), r.getBalance({address: c.account.address}).catch(() => null)]);
+  const gas = need * 115n / 100n;
+  if (have !== null && gas && have < gas * price) throw new Error(`Not enough ETH on Base for the network fee. You have ${Number(formatEther(have)).toFixed(6)} and need about ${Number(formatEther(gas * price * 2n)).toFixed(6)}.`);
+  return c.sendTransaction({data, ...(gas ? {gas} : {})});
+}
 const VAULT_TX = "cv.deploy.vault", MARKET_TX = "cv.deploy.market";
 /** With `last`: the market contract itself was sent already, so nothing in the form matters any more. */
 export const halfDeployed = (last = false) => !!(store.get(MARKET_TX) || (!last && store.get(VAULT_TX)));
@@ -125,10 +133,10 @@ export async function deploy(chainId: number, treasury: string, approvers: strin
   // First the vault, exactly as Gnosis built it, then our contract on top of it.
   step("1 of 2: deploy the vault");
   const vault = (await import("../contract/vault.json")).default;
-  const v = (await once(chainId, VAULT_TX, async () => (await signer(chainId)).deployContract({abi: vault.abi as Abi, bytecode: vault.bytecode as Hex}))).contractAddress;
+  const v = (await once(chainId, VAULT_TX, () => create(chainId, vault.abi as Abi, vault.bytecode as Hex))).contractAddress;
   if (!v) { store.set(VAULT_TX, null); throw new Error("No vault address came back. Use a normal wallet such as MetaMask to deploy."); }
   step("2 of 2: deploy the market contract");
-  const r = await once(chainId, MARKET_TX, async () => { const c = await signer(chainId); return c.deployContract({abi: ABI, bytecode: artifact.bytecode as Hex, args: [USDC[chainId]!, v, c.account.address, getAddress(treasury), approvers.map((a) => getAddress(a)), cap, deposit]}); });
+  const r = await once(chainId, MARKET_TX, async () => create(chainId, ABI, artifact.bytecode as Hex, [USDC[chainId]!, v, (await signer(chainId)).account.address, getAddress(treasury), approvers.map((a) => getAddress(a)), cap, deposit]));
   if (!r.contractAddress) { store.set(MARKET_TX, null); throw new Error("No contract address came back. Use a normal wallet such as MetaMask to deploy."); }
   step("Saving…"); await keep(r.contractAddress); forgetDeploy();
   return r.contractAddress;

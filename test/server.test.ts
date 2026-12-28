@@ -570,3 +570,10 @@ test("by default the owner alone decides a result, and nobody else can", async (
   assert.equal((await x.call("staff/vote", {event: id, answer: "yes"}, ada)).status, 401);
   assert.equal((await x.call("staff/vote", {event: id, answer: "yes"}, x.boss)).decided, true);
 });
+
+test("a wallet app whose own connection refuses says so in plain words", async () => {
+  const {say} = await import("../src/web/wallet.ts"), {UnknownRpcError} = await import("viem");
+  const raw = "Invalid response received: 403; <html><body><h1>403 Forbidden</h1></body></html>";
+  for (const e of [new UnknownRpcError(new Error(raw)), new Error(raw), {code: -32603, message: raw}]) assert.match(say(e), /wallet app's own connection/);
+  assert.equal(say(new Error("Join first.")), "Join first.");
+});

@@ -45,6 +45,7 @@ const SAY: Record<string, string> = {
   NotAllowed: "This wallet is not allowed to do that on the contract.", NotClosed: "The question is still open.", AlreadyDecided: "That was already decided.", NotFinal: "The result is not final yet.", Nothing: "There is nothing to take.",
   Expired: "It took too long. Try again.", BadInput: "The contract refused these values.", ERC20InsufficientBalance: "Not enough USDC.", OwnableUnauthorizedAccount: "Only the contract's owner wallet can do that.",
 };
+const REFUSED = "Your wallet app's own connection to Base refused this, so nothing was sent or paid. In the wallet, choose another Base node (network settings), or open this page in another wallet app, then try again.";
 export function say(e: unknown): string {
   const v = e as {walk?: (f: (x: unknown) => boolean) => unknown; shortMessage?: string; message: string};
   // An error from the viem library. Checked by its shape, so that library doesn't have to load with the page.
@@ -54,9 +55,11 @@ export function say(e: unknown): string {
     if (SAY[name]) return SAY[name];
     if (/exceeds balance/i.test(name + e.message)) return "Not enough USDC.";
     if (/rejected|denied/i.test(e.message)) return "Cancelled in the wallet.";
+    if (/\b403\b|forbidden/i.test(e.message)) return REFUSED;
     if (/insufficient funds/i.test(e.message)) return "Not enough ETH on Base for the network fee.";
     return v.shortMessage;
   }
+  if (/\b403\b.*(html|forbidden)/is.test(String((e as Error)?.message))) return REFUSED;
   return e instanceof Error ? e.message : (e as {code?: number})?.code === 4001 ? "Cancelled in the wallet." : "Something went wrong. Try again.";
 }
 
