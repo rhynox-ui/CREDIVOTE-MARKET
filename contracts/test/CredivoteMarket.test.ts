@@ -262,6 +262,36 @@ describe("CredivoteMarket", () => {
     await expect(x.m.closeEarly([0])).to.be.revertedWithCustomError(x.m, "Closed");
   });
 
+  it("a postponed event: only the owner moves it, only later, and never once anyone gave an answer", async () => {
+    const x = await loadFixture(setup), later = x.close + 35 * DAY;
+    await x.m.setCreator(x.ann, true);
+    await expect(x.m.connect(x.ann).postpone([0], later)).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    for (const bad of [x.close, x.close - DAY, (await time.latest()) + 366 * DAY]) await expect(x.m.postpone([0], bad)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.m.postpone([9], later)).to.be.reverted;
+    // Trading had already closed: it opens again, and what people hold is untouched.
+    await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
+    const held = await x.m.getShares(x.ann, [0]);
+    await time.increaseTo(x.close + 5);
+    await expect(x.m.connect(x.ben).buy(0, true, U(10), 0, FAR)).to.be.revertedWithCustomError(x.m, "Closed");
+    await expect(x.m.postpone([0], later)).to.emit(x.m, "Postponed").withArgs(0, later);
+    expect(await x.m.getShares(x.ann, [0])).to.deep.equal(held);
+    await x.m.connect(x.ben).buy(0, true, U(10), 0, FAR);
+    await expect(x.m.connect(x.a1).vote([0], [1])).to.be.revertedWithCustomError(x.m, "NotClosed");
+    await time.increaseTo(x.close + 31 * DAY);
+    await expect(x.m.voidStuck(0)).to.be.revertedWithCustomError(x.m, "NotClosed");
+    // One answer is enough to stop another postponement.
+    await time.increaseTo(later);
+    await x.m.connect(x.a1).vote([0], [1]);
+    await expect(x.m.postpone([0], later + DAY * 9)).to.be.revertedWithCustomError(x.m, "AlreadyDecided");
+    await x.m.connect(x.a2).vote([0], [1]);
+    await x.m.connect(x.ben).object(0);
+    await expect(x.m.postpone([0], later + DAY * 9)).to.be.revertedWithCustomError(x.m, "AlreadyDecided");
+    await x.m.connect(x.a1).vote([0], [1]);
+    await x.m.connect(x.a2).vote([0], [1]);
+    await expect(x.m.postpone([0], later + DAY * 9)).to.be.revertedWithCustomError(x.m, "AlreadyDecided");
+    await x.claim(x.ann, [0]);
+  });
+
   it("every control is owner only, and fees go where the owner says, in parts or all", async () => {
     const x = await loadFixture(setup);
     const s = x.m.connect(x.stranger);

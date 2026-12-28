@@ -53,7 +53,7 @@ The first version, `0x51b453184d654c2e0f2fef9a89c7b8727862d3f1`, is not used any
 
 Can: decide results, list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, withdraw fees to any wallet, and send back tokens that reached the market contract by mistake.
 **In an emergency: move all USDC, users' money included, to any wallet (`emergencyWithdraw`).** Buying, selling and every payment stop until all of it is back in the contract.
-Can't: take shares from a wallet, change a question's rules or closing time later.
+Can't: take shares from a wallet, change a question's rules, or move its closing time once a result was given.
 The owner decides results alone unless more approvers are required, and can move the money, so users trust the owner to be honest.
 
 **The vault has been audited by others. `CredivoteMarket` has tests but no outside audit. Get one, and legal advice, before real money.**

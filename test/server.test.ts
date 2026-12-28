@@ -189,6 +189,13 @@ test("USDC: only the same question can be joined, and the result on Base pays th
   const e = (await x.call(`event/${id}?real=1`));
   assert.equal(e.event.markets[0].cp, 0.8);
   assert.equal(e.history.length, 1);
+  // Postponed on Base by five weeks: the question here follows, and so does the day the result is expected.
+  const due0 = (await x.call(`event/${id}`)).event.due, shift = 35 * 86400;
+  state.closeTime += shift;
+  await sync(x.db, read);
+  await sync(x.db, read);
+  const later = (await x.call(`event/${id}`)).event;
+  assert.deepEqual([later.closesAt, later.due], [closesAt + shift, due0 && due0 + shift]);
   // Closed early on Base, by a clock a little ahead of ours: closed here at once too.
   state.closeTime = now() + 20;
   await sync(x.db, read);

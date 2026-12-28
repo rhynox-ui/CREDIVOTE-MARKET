@@ -62,6 +62,8 @@ export const read = <T,>(chainId: number, address: string, functionName: string,
 export const tokenOf = (chainId: number, token: string, who: string) => reader(chainId).readContract({address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});
 /** Our dollar, which stands for the USDC behind the shares. The first version of the contract had none. */
 export const dollarOf = (chainId: number, contract: string) => read<string>(chainId, contract, "dollar").catch((e: Error) => { if (/revert|returned no data/i.test(e.message)) return ""; throw e; });
+/** The first two versions of the contract can only close a question earlier. */
+export const canPostpone = (chainId: number, contract: string) => read<bigint>(chainId, contract, "MAX_POSTPONE").then(() => true, (e: Error) => { if (/revert|returned no data/i.test(e.message)) return false; throw e; });
 export const supplyOf = (chainId: number, token: string) => reader(chainId).readContract({address: token as Address, abi: erc20Abi, functionName: "totalSupply"});
 export const payUsdc = (chainId: number, to: string, amount: bigint) => write(chainId, USDC[chainId]!, "transfer", [to, amount], erc20Abi as unknown as typeof ABI);
 export const usdcOf = (chainId: number, who: string) => reader(chainId).readContract({address: USDC[chainId]!, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});

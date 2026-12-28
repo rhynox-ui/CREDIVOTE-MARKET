@@ -70,7 +70,7 @@ function Trading() {
     <H>Holding both sides</H>
     <p>Nothing stops you from holding Yes and No in the same question. Each pair will pay exactly 1, so buying both on purpose gains nothing.</p>
     <H>Closing time</H>
-    <p>Trading stops at the time shown on the question, in your own time zone. Staff can stop it earlier if the answer becomes known, but nobody can reopen a closed question or move the closing time later.{config.paused && " Buying is paused at the moment."}</p></>;
+    <p>Trading stops at the time shown on the question, in your own time zone. Staff can stop it earlier if the answer becomes known, and the owner can move it later if the vote itself is postponed. It can't move any more once someone has given a result.{config.paused && " Buying is paused at the moment."}</p></>;
 }
 
 const Questions = () => <><p className="lead-p">One rule for every question: the written rules decide, not the title and not what feels fair afterwards.</p>
@@ -97,7 +97,7 @@ const Results = () => <><p className="lead-p">What happens between the last trad
   <p>If a question is open with both USDC and points, the points side copies the result from Base.</p>
   <H>When does the result come?</H>
   <p>Not when trading closes. An election question stops trading as voting starts, and INEC needs days to count. It declared the president four days after voting in both 2019 and 2023. The question page shows the date we expect. It is an estimate: the result is given when the source publishes it, whether that is earlier or later.</p>
-  <p>On a free points question, the closing time can be moved if INEC moves the election, even just after trading closed, as long as no result was given. On a USDC question it is written in the contract: it can be closed early, but never made later.</p>
+  <p>On a free points question, the closing time can be moved if INEC moves the election, even just after trading closed, as long as no result was given. A USDC question works the same way, but the change is a public transaction from the owner's wallet, and the contract refuses it after a result was given or for more than a year ahead. If the vote is postponed, your shares stay as they are and you can keep trading.</p>
   <H>How to object</H>
   <p>On the question's page, tap <b>Object</b> during the 24 hours and pay the deposit shown there. The question must then be decided again, and the second result is final.</p>
   <Table head={["Second result", "Your deposit"]} rows={[["Different from the first", "Comes back to you. Take it in Portfolio."], ["The same as the first", "Kept, added to the fees"]]} />
@@ -195,7 +195,7 @@ function Contracts() {
 )`}</Code>
     <p>You receive Credivote Dollars. Call <code>cash(amount)</code> on CredivoteMarket to swap them for the same amount of USDC. This works unless an emergency withdrawal is out.</p>
     <H>What the owner can do</H>
-    <Table head={["Can", "Can't"]} rows={[["Move all USDC, users' money included, to any wallet in an emergency (emergencyWithdraw). Everyone's payments stop until it is back", "Take shares out of anyone's wallet"], ["List who may open questions", "Pay some people while money is missing: it is all or nobody"], ["Decide results, and choose who else may (48-hour wait)", "Pay out before the 24 hours to object are over"], ["Pause buying, on one question or all", "Pause selling or collecting, except by an emergency withdrawal"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Withdraw fees to any wallet", "Upgrade or replace the contract's code"]]} />
+    <Table head={["Can", "Can't"]} rows={[["Move all USDC, users' money included, to any wallet in an emergency (emergencyWithdraw). Everyone's payments stop until it is back", "Take shares out of anyone's wallet"], ["List who may open questions", "Pay some people while money is missing: it is all or nobody"], ["Decide results, and choose who else may (48-hour wait)", "Pay out before the 24 hours to object are over"], ["Pause buying, on one question or all", "Pause selling or collecting, except by an emergency withdrawal"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change the rules or fee rate of an open question"], ["Move the closing time later, up to a year ahead, if the vote is postponed (postpone)", "Move it once a result was given"], ["Withdraw fees to any wallet", "Upgrade or replace the contract's code"]]} />
     <H>Fixed numbers</H>
     <Table head={["Rule", "Value"]} rows={[["Approvers who must agree", <code>approvals()</code>], ["Time to object", "24 hours"], ["Wait for a new approver", "48 hours"], ["Anyone can void after", "30 days without a result"], ["Highest fee rate", "10%"]]} />
     <H>Audits</H>

@@ -47,6 +47,8 @@ export async function sync(db: D1Database, read: Read) {
     if (s.yes !== was.yes || s.no !== was.no) out.push(db.prepare("INSERT INTO prices(market_id,real,at,p) VALUES(?,1,?,?)").bind(m.id, t, price(s.yes, s.no)));
     // Closed early on Base: close the points side too.
     if (s.closeTime < was.closeTime) out.push(db.prepare("UPDATE events SET closes_at=MIN(closes_at,?) WHERE id=?").bind(Math.min(s.closeTime, t), m.e));
+    // Postponed on Base: the points side follows, and the result is expected later by as much.
+    if (s.closeTime > was.closeTime) out.push(db.prepare("UPDATE events SET due=CASE WHEN due=0 THEN 0 ELSE due+?1-?2 END, closes_at=?1 WHERE id=?3 AND closes_at<>?1").bind(s.closeTime, was.closeTime, m.e));
   });
   if (out.length) await db.batch(out);
   // The result on Base also decides the points side.
