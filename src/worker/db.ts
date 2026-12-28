@@ -32,7 +32,7 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, address TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
 
-const ADDED = ["events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''"];
+const ADDED = ["events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''", "events ADD COLUMN paused INTEGER NOT NULL DEFAULT 0"];
 const ready = new WeakSet<object>();
 export async function ensureTables(db: D1Database) {
   if (ready.has(db)) return;
@@ -49,7 +49,7 @@ export async function ensureTables(db: D1Database) {
 }
 
 export const DEFAULTS = {
-  real: "0", paused: "0", chainId: "8453", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2", blocked: "US,CU,IR,KP,SY", front: "",
+  real: "0", paused: "0", chainId: "8453", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2", blocked: "US,CU,IR,KP,SY", front: "", focus: "election", publish: "0",
   "fee.Politics": "400", "fee.Sports": "500", "fee.Economy": "400", "fee.Crypto": "700", "fee.Culture": "500", "fee.Random": "500",
   "fee.Finance": "400", "fee.Geopolitics": "400", "fee.Tech": "400", "fee.Weather": "500",
 };

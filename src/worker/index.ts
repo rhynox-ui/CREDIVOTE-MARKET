@@ -8,10 +8,10 @@ import * as points from "./points.ts";
 import * as staff from "./staff.ts";
 
 type Req = Request & {cf?: {country?: string}};
-interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; keywords: string; state: string }
+interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; paused: number; keywords: string; state: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
-const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily)});
+const configOf = (s: Settings, country = ""): Config => ({real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily), focus: s.focus});
 const config = async (db: D1Database, country = "") => configOf(await settings(db), country);
 
 export async function events(db: D1Database, where = "e.hidden=0", ...args: (number | string)[]): Promise<EventView[]> {
@@ -29,7 +29,7 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
     const start = mine.length > 1 ? 1 / mine.length : 0.5;
     return {
       id: e.id, title: e.title, category: e.category, icon: e.icon, rules: e.rules, source: e.source, closesAt: e.closes_at, createdAt: e.created_at,
-      multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, keywords: e.keywords, state: e.state,
+      multi: !!e.multi, featured: !!e.featured, hidden: !!e.hidden, done: !!e.done, paused: !!e.paused, keywords: e.keywords, state: e.state,
       markets: mine.map((m) => {
         const chain = m.chain ? JSON.parse(m.chain) as ChainState : null, p = price(m.y, m.n), cp = chain ? price(chain.yes, chain.no) : null;
         const cwas = was.get(`${m.id}:1`);
@@ -46,6 +46,11 @@ const mixed = (each: number) => `n.id IN (SELECT id FROM (SELECT n.id, ROW_NUMBE
 const SEEN = "n.hidden=0 AND (n.image<>'' OR n.pinned=1)";
 const news = async (db: D1Database, where: string, limit: number, ...args: (number | string)[]) =>
   (await db.prepare(`SELECT ${NEWS} FROM news n WHERE ${where} ORDER BY n.pinned DESC, n.at DESC LIMIT ${limit}`).bind(...args).all<NewsView>()).results.map((n) => ({...n, pinned: !!n.pinned, hidden: !!n.hidden}));
+
+/** Only stories about the elections, not everything a politician does. */
+const VOTE = /\b(2027|inec|elections?|electoral|electorate|campaigns?|rall(y|ies)|candidates?|candidacy|presidential|governorship|guber|running mate|pvcs?|ballots?|voters?|votes?|voting|polls?|polling|primary election|primaries|(?<!remi )tinubu|shettima|atiku|(peter )?(?<!mikel )obi|kwankwaso|makinde|sandy onor|apc|adc|ndc|apm|pdp)\b/i;
+export const aboutVote = (n: {title: string; pinned?: boolean; eventId?: number | null}) => !!n.pinned || !!n.eventId || VOTE.test(n.title);
+const voteNews = async (db: D1Database, limit: number) => (await news(db, `n.category='Politics' AND ${SEEN}`, 200)).filter(aboutVote).slice(0, limit);
 
 let cached: {db: D1Database; at: number; v: Stats} | null = null;
 /** Counting every trader reads the whole table, so twice a minute is enough. */
@@ -69,13 +74,14 @@ let front: {db: D1Database; at: number; v: object} | null = null;
 async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
-  const [s, stats, list, stories] = await Promise.all([settings(db), homeStats(db), events(db), news(db, mixed(3), 30)]);
-  const v = {front: staff.frontOf(s.front), stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
+  const s = await settings(db), only = s.focus !== "all";
+  const [stats, list, stories] = await Promise.all([homeStats(db), only ? events(db, "e.hidden=0 AND e.category='Politics'") : events(db), only ? voteNews(db, 12) : news(db, mixed(3), 30)]);
+  const v = {front: staff.frontOf(s.front, s.focus), stats, events: list.map((e) => ({...e, rules: "", source: "", keywords: e.state ? "" : e.keywords.split(",").slice(0, 4).join(",")})), news: stories};
   front = {db, at: Date.now(), v};
   return v;
 }
 interface Kept { at: number; v: object; s: Settings }
-const KEPT = "https://kept.credivote/home2";
+const KEPT = "https://kept.credivote/home3";
 /** The home page's content for the first view, from Cloudflare's nearest cache. An older copy is given at once and renewed behind it; the page asks for the newest numbers itself right after. */
 async function first(env: Env, later: (p: Promise<unknown>) => void): Promise<Kept> {
   const cache = typeof caches === "undefined" ? null : (caches as unknown as {default: Cache}).default;
@@ -109,7 +115,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
 
   switch (`${req.method} ${path}`) {
     case "GET home": return {config: await config(db, req.cf?.country), ...await home(db)};
-    case "GET news": return {news: await news(db, mixed(40), 200)};
+    case "GET news": return {news: (await settings(db)).focus === "all" ? await news(db, mixed(40), 200) : await voteNews(db, 120)};
     case "GET leaders": return {leaders: await points.leaders(db, url.searchParams.get("period") ?? "", url.searchParams.get("by") ?? "")};
     case "GET activity": return {trades: await points.activity(db)};
     // Every question the person holds or held, even when it is too old for the home page.
@@ -177,9 +183,10 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
 }
 
 const html = (s: string) => s.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]!);
+const ABOUT = "Who will win Nigeria's 2027 elections? Back your candidate, state by state, and see what everyone else thinks. A prediction market, not a real vote.";
 /** The site's page with the question's own title, so a link sent on WhatsApp or X shows what it is about. */
 export async function preview(page: string, env: Env, url: URL) {
-  let title = "Credivote Market", about = "Nigeria's prediction market. Trade on football, the naira, music, elections and whatever Nigeria is talking about.";
+  let title = "Credivote Market", about = ABOUT;
   const id = Number(/^\/q\/(\d{1,12})$/.exec(url.pathname)?.[1]);
   if (id) {
     await ensureTables(env.DB);

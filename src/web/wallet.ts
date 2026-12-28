@@ -4,8 +4,8 @@ import type * as Chain from "./chain.ts";
 
 export const chain = () => import("./chain.ts");
 export const NETWORK = "Base", SCAN = "https://basescan.org";
-const later = <K extends "write" | "usdcOf" | "ethOf" | "buyUsdc" | "sellUsdc" | "collectUsdc" | "object" | "sign">(k: K) => (async (...a: unknown[]) => ((await chain())[k] as (...x: unknown[]) => unknown)(...a)) as unknown as typeof Chain[K];
-export const write = later("write"), usdcOf = later("usdcOf"), ethOf = later("ethOf"), buyUsdc = later("buyUsdc"), sellUsdc = later("sellUsdc"), collectUsdc = later("collectUsdc"), object = later("object"), sign = later("sign");
+const later = <K extends "write" | "usdcOf" | "tokenOf" | "ethOf" | "buyUsdc" | "sellUsdc" | "collectUsdc" | "object" | "sign">(k: K) => (async (...a: unknown[]) => ((await chain())[k] as (...x: unknown[]) => unknown)(...a)) as unknown as typeof Chain[K];
+export const write = later("write"), usdcOf = later("usdcOf"), tokenOf = later("tokenOf"), ethOf = later("ethOf"), buyUsdc = later("buyUsdc"), sellUsdc = later("sellUsdc"), collectUsdc = later("collectUsdc"), object = later("object"), sign = later("sign");
 export const read = async <T,>(...a: Parameters<typeof Chain.read>) => (await chain()).read<T>(...a);
 
 export interface Found { name: string; provider: EIP1193Provider }

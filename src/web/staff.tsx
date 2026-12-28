@@ -1,25 +1,25 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useState, type ReactNode} from "react";
-import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView, type Proof, type Source} from "../shared/types.ts";
+import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
 import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
-import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, read, usdcOf, write} from "./chain.ts";
+import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, read, usdcOf, tokenOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
 
 export default function Staff() {
-  const {me, ask} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
+  const {me, ask, config} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
   if (!desk.d) return <><h1>Staff</h1><p className="sub">Only for wallets the owner has added.</p>
     {me?.wallet && !me.staff ? <p className="note">{short(me.wallet)} is not on the staff list. Ask the owner to add it, or connect the right wallet.</p> : null}
     <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>
     <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
   const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
-  const tabs = [s.creator && ["create", "Create"], s.creator && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
+  const tabs = [s.creator && ["create", "Create"], s.creator && config.focus === "all" && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["money", "Money"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
   const now = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0], p = {d, load: desk.load};
   return <><header className="h"><h1>Staff</h1><span className="mute">Signed in: {s.name}</span></header>
     <nav className="cats">{tabs.map(([k, t]) => <button key={k} className={k === now ? "on" : ""} onClick={() => setTab(k)}>{t}</button>)}</nav>
-    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : now === "front" ? <FrontDesk {...p} /> : <Dev {...p} />}</>;
+    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : now === "front" ? <FrontDesk {...p} /> : now === "money" ? <Money {...p} /> : <Dev {...p} />}</>;
 }
 type P = {d: Desk; load: () => Promise<void>};
 
@@ -30,6 +30,9 @@ const EMPTY: Form = {title: "", icon: "", category: "Politics", answers: "", rul
 const local = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const TEMPLATES: [string, Form][] = [
   ["🗳️ President 2027", {title: "Who will win the 2027 presidential election?", icon: "🗳️", category: "Politics", answers: [...CANDIDATES, "Another candidate"].join("\n"), rules: `The winner is the candidate INEC officially declares and returns as winner of the 2027 Nigerian presidential election. If there is a run-off, the winner of the run-off counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local(new Date(VOTING * 1000).toISOString()), keywords: "INEC, Tinubu, Atiku, Peter Obi, Makinde, presidential election, presidential candidate, 2027 election"}],
+  ["🔁 Run-off", {title: "Will the 2027 presidential election go to a run-off?", icon: "🔁", category: "Politics", answers: "", rules: `Yes if INEC officially declares that no candidate met the requirements to win in the first round and that a second election will be held. If INEC declares a winner after the first round, the answer is No. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local(new Date(VOTING * 1000).toISOString()), keywords: "run-off, runoff, second round, presidential election"}],
+  ["🗺️ States won", {title: "Will [candidate] get the most votes in [number] or more states?", icon: "🗺️", category: "Politics", answers: "", rules: `Count the states, and the FCT as one more, where [candidate] has the most valid votes in the state results INEC announces for the first round of the 2027 presidential election. Yes if the count is [number] or more. A tie for first place in a state doesn't count for anyone. ${COURT}`, source: "INEC's state results for the presidential election (inecnigeria.org)", closes: local(new Date(VOTING * 1000).toISOString()), keywords: "[candidate], presidential election"}],
+  ["📊 Turnout", {title: "Will turnout in the 2027 presidential election be above [number]%?", icon: "📊", category: "Politics", answers: "", rules: `Turnout is the number of accredited voters divided by the number of registered voters, both taken from the final result INEC announces for the first round. Yes if it is above [number]%. ${COURT}`, source: "INEC's final result for the presidential election (inecnigeria.org)", closes: local(new Date(VOTING * 1000).toISOString()), keywords: "turnout, INEC, PVC, voters"}],
   ["⚽ Football match", {title: "Will [team] beat [team] on [date]?", icon: "⚽", category: "Sports", answers: "", rules: "Yes if [team] is ahead after 90 minutes plus added time. Extra time and penalties don't count. A draw is No. If the match isn't played within 7 days of the date, the question is void.", source: "The competition's official website", closes: "", keywords: "Super Eagles"}],
   ["💵 Naira rate", {title: "Will the official naira rate be below ₦[amount] to $1 on [date]?", icon: "💵", category: "Economy", answers: "", rules: "Yes if the closing NFEM rate the CBN publishes for [date] is below ₦[amount] for one US dollar. If nothing is published for that day, the last rate before it counts. The street rate doesn't count.", source: "Central Bank of Nigeria (cbn.gov.ng)", closes: "", keywords: "naira, CBN, exchange rate, dollar"}],
   ["₿ Bitcoin price", {title: "Will Bitcoin be above $[amount] on [date]?", icon: "₿", category: "Crypto", answers: "", rules: "Yes if the closing price of the 1 minute BTC/USDT candle on Binance at 12:00 noon Nigerian time on [date] is above $[amount].", source: "Binance BTC/USDT chart", closes: "", keywords: "Bitcoin, BTC"}],
@@ -57,16 +60,20 @@ function Create({d, load, next}: P & {next: () => void}) {
   const {toast, reload} = useApp(), [f, setF] = useState(EMPTY), [busy, run] = useBusy();
   const set = (k: keyof Form) => (e: {target: {value: string}}) => setF({...f, [k]: e.target.value});
   const gaps = Object.values(f).some((v) => /\[[^\]]*\]/.test(v)), answers = f.answers.split("\n").map((x) => x.trim()).filter(Boolean);
+  const only = useApp().config.focus !== "all", main = TEMPLATES[0]![1], noPresident = VOTING * 1000 > Date.now() && !d.events.some((e) => alike(e.title, main.title) === "same" && !e.done && !e.hidden);
   const missing = STATES.filter((x) => !d.events.some((e) => e.state === x)), example = stateQuestion("Lagos");
-  return <>{missing.length > 0 && VOTING * 1000 > Date.now() && <div className="note"><b>State map: {missing.length === 37 ? "open all 37 questions" : `${missing.length} missing`}</b>
+  return <>{noPresident && <div className="note"><b>The main question isn't open yet</b><p>"{main.title}" It fills the candidates on the home page.</p>
+    <details><summary>Read the rules it will have</summary><p>{main.rules}</p><p>Answers: {main.answers.split("\n").join(", ")}</p></details>
+    <button className="btn main" disabled={!!busy} onClick={() => confirm("Open the presidential question now? Its rules can't be changed later.") && run("Opening…", async () => { await publish({...main, answers: main.answers.split("\n"), closesAt: VOTING}); toast("The presidential question is live."); await Promise.all([load(), reload()]); })}>{busy || "Open the presidential question"}</button></div>}
+  {missing.length > 0 && VOTING * 1000 > Date.now() && <div className="note"><b>State map: {missing.length === 37 ? "open all 37 questions" : `${missing.length} missing`}</b>
     <p>One question for each state and the FCT: which candidate gets the most votes there. They close on voting day at 8am.</p>
     <details><summary>Read the rules they will have</summary><p><b>{example.title}</b></p><p>{example.rules}</p><p>Answers: {[...CANDIDATES, "Another candidate"].join(", ")}</p></details>
     <button className="btn main" disabled={!!busy} onClick={() => confirm(`Open ${missing.length} state questions? Their rules can't be changed later.`) && run("Opening…", async () => { const {made} = await api<{made: number}>("staff/states", {}); toast(`${made} state questions are open.`); await Promise.all([load(), reload()]); })}>{busy || "Open the state questions"}</button></div>}
   <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => { await publish({...f, answers, closesAt: Math.floor(new Date(f.closes).getTime() / 1000)}); toast("The question is live."); setF(EMPTY); await Promise.all([load(), reload()]); next(); }); }}>
     <p>Start from a ready question, or write your own.</p>
-    <div className="chips">{TEMPLATES.map(([n, t]) => <button type="button" key={n} onClick={() => setF(t)}>{n}</button>)}<select value="" aria-label="Governor question" onChange={(e) => e.target.value && setF(governor(e.target.value))}><option value="">🏛️ Governor 2027…</option>{GOVERNORS.map((s) => <option key={s}>{s}</option>)}</select></div>
+    <div className="chips">{TEMPLATES.filter(([, t]) => !only || t.category === "Politics").map(([n, t]) => <button type="button" key={n} onClick={() => setF(t)}>{n}</button>)}<select value="" aria-label="Governor question" onChange={(e) => e.target.value && setF(governor(e.target.value))}><option value="">🏛️ Governor 2027…</option>{GOVERNORS.map((s) => <option key={s}>{s}</option>)}</select></div>
     <label>Question<input value={f.title} onChange={set("title")} maxLength={140} required /></label><Twin d={d} title={f.title} />
-    <div className="two"><label>Subject<select value={f.category} onChange={set("category")}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label></div>
+    <div className="two">{!only && <label>Subject<select value={f.category} onChange={set("category")}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label>}<label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label></div>
     <label>Answers, one per line<small>Leave empty for a Yes or No question. Always add "Another…" so every result is covered.</small><textarea rows={5} value={f.answers} onChange={set("answers")} /></label>
     <label>Rules<small>Say exactly what makes it Yes, and what happens if it is cancelled. They can't be changed later.</small><textarea rows={6} value={f.rules} onChange={set("rules")} minLength={40} required /></label>
     <label>Where the result comes from<input value={f.source} onChange={set("source")} required /></label>
@@ -114,27 +121,27 @@ function Random({d, load}: P) {
     <button className="btn main" disabled={!!busy || (several && answers.length < 2)}>{busy || "Publish question"}</button></form>;
 }
 
-const PAGES: [string, string][] = [["/?s=All", "All open questions"], ["/docs/start", "How it works"], ["/news", "News"], ["/elections", "2027 elections"], ["/leaders", "Leaderboard"], ["/portfolio", "Portfolio"], ...CATEGORIES.map((c): [string, string] => [`/?s=${c}`, `Subject: ${c}`])];
-const NEW: Banner = {top: "", title: "", text: "", button: "Trade now", to: "/?s=All", image: ""};
+const PAGES: [string, string][] = [["/?s=All", "All open questions"], ["/docs/start", "How it works"], ["/news", "News"], ["/elections", "2027 elections"], ["/candidates", "Candidates"], ["/states", "States"], ["/leaders", "Leaderboard"], ["/portfolio", "Portfolio"], ...CATEGORIES.map((c): [string, string] => [`/?s=${c}`, `Subject: ${c}`])];
+const NEW: Banner = {top: "", title: "", text: "", button: "Trade now", to: "/elections", image: ""};
 /** The words at the top of the home page. */
 function FrontDesk({d}: P) {
-  const {front, toast, reload} = useApp(), [list, setList] = useState(front.banners), [count, setCount] = useState(front.count ? {title: front.count.title, at: at(front.count.at * 1000)} : null), [i, setI] = useState(0), [busy, run] = useBusy();
+  const {front, toast, reload, config} = useApp(), [list, setList] = useState(front.banners), [count, setCount] = useState(front.count ? {title: front.count.title, at: at(front.count.at * 1000)} : null), [i, setI] = useState(0), [busy, run] = useBusy();
   const n = Math.min(i, list.length - 1), b = list[n]!, set = (k: keyof Banner) => (e: {target: {value: string}}) => setList(list.map((x, j) => (j === n ? {...x, [k]: e.target.value} : x)));
   const open = d.events.filter((e) => isOpen(e) && !e.hidden && !e.state), known = [...PAGES.map((p) => p[0]), ...open.map((e) => `/q/${e.id}`)], sec = count ? Math.floor(new Date(count.at).getTime() / 1000) : 0;
   const move = (by: number) => { const l = [...list], [x] = l.splice(n, 1); l.splice(n + by, 0, x!); setList(l); setI(n + by); };
   const save = (body: {banners: Banner[]; count: Front["count"]}, t: string) => run("Saving…", async () => { const r = await api<{front: Front}>("staff/front", body); setList(r.front.banners); setI(0); if (!r.front.count) setCount(null); await reload(); toast(t); });
   return <form className="form wide" onSubmit={(e) => { e.preventDefault(); void save({banners: list, count: count && {title: count.title, at: sec}}, "The home page is updated."); }}>
-    <p>Write what people see first. Post about anything: a match, a new song, the naira, a holiday. They are the first cards people swipe through, before the top questions.</p>
+    <p>Write what people see first. They are the first cards people swipe through, before the top questions.</p>
     <div className="chips" role="group" aria-label="Banners">{list.map((x, j) => <button type="button" key={j} className={j === n ? "on" : ""} onClick={() => setI(j)}>{j + 1}. {x.title.slice(0, 22) || "New"}</button>)}{list.length < 5 && <button type="button" onClick={() => { setList([...list, NEW]); setI(list.length); }}>+ Add a banner</button>}</div>
     <div className="preview"><small>Preview</small><BannerCard key={n + b.image} b={{...b, title: b.title || "Your headline here"}} /></div>
-    <div className="two"><label>Small line on top<input value={b.top} onChange={set("top")} maxLength={60} placeholder="Super Eagles v Ghana, Saturday" /></label><label>Headline<small>Keep it short. The last word is light green.</small><input value={b.title} onChange={set("title")} maxLength={60} required /></label></div>
-    <label>Text<input value={b.text} onChange={set("text")} maxLength={160} placeholder="Will they win? Pick a side before kick-off." /></label>
+    <div className="two"><label>Small line on top<input value={b.top} onChange={set("top")} maxLength={60} placeholder="Nigeria decides 2027" /></label><label>Headline<small>Keep it short. The last word is light green.</small><input value={b.title} onChange={set("title")} maxLength={60} required /></label></div>
+    <label>Text<input value={b.text} onChange={set("text")} maxLength={160} placeholder="Back your candidate before voting day." /></label>
     <div className="two"><label>Button<small>Leave empty for no button</small><input value={b.button} onChange={set("button")} maxLength={28} /></label>
-      <label>The button opens<select value={b.to} onChange={set("to")}>{!known.includes(b.to) && <option value={b.to}>{b.to}</option>}{open.length > 0 && <optgroup label="Open questions">{open.map((e) => <option key={e.id} value={`/q/${e.id}`}>{e.icon} {e.title}</option>)}</optgroup>}<optgroup label="Pages">{PAGES.map(([to, t]) => <option key={to} value={to}>{t}</option>)}</optgroup></select></label></div>
+      <label>The button opens<select value={b.to} onChange={set("to")}>{!known.includes(b.to) && <option value={b.to}>{b.to}</option>}{open.length > 0 && <optgroup label="Open questions">{open.map((e) => <option key={e.id} value={`/q/${e.id}`}>{e.icon} {e.title}</option>)}</optgroup>}<optgroup label="Pages">{PAGES.filter(([to]) => config.focus === "all" || !to.startsWith("/?s=")).map(([to, t]) => <option key={to} value={to}>{t}</option>)}</optgroup></select></label></div>
     <label>Picture link, if you want another picture<small>Leave empty for Zuma Rock. Only use pictures you are allowed to use.</small><input type="url" value={b.image} onChange={set("image")} maxLength={500} placeholder="https://" /></label>
     <div className="chips"><button type="button" disabled={n === 0} onClick={() => move(-1)}>Move earlier</button><button type="button" disabled={n === list.length - 1} onClick={() => move(1)}>Move later</button><button type="button" disabled={list.length < 2} onClick={() => { setList(list.filter((_, j) => j !== n)); setI(Math.max(0, n - 1)); }}>Remove this banner</button></div>
     <label className="tick"><input type="checkbox" checked={!!count} onChange={(e) => setCount(e.target.checked ? {title: "", at: at(midnight(7))} : null)} />Add a countdown card</label>
-    {count && <><div className="two"><label>Counting down to<input value={count.title} onChange={(e) => setCount({...count, title: e.target.value})} minLength={3} maxLength={40} placeholder="AFCON final" required /></label><label>Date and time (your local time)<input type="datetime-local" value={count.at} onChange={(e) => setCount({...count, at: e.target.value})} required /></label></div>{sec > 0 && <Countdown title={count.title || "Counting down to"} at={sec} />}</>}
+    {count && <><div className="two"><label>Counting down to<input value={count.title} onChange={(e) => setCount({...count, title: e.target.value})} minLength={3} maxLength={40} placeholder="Governorship election day" required /></label><label>Date and time (your local time)<input type="datetime-local" value={count.at} onChange={(e) => setCount({...count, at: e.target.value})} required /></label></div>{sec > 0 && <Countdown title={count.title || "Counting down to"} at={sec} />}</>}
     <div className="chips"><button className="go-in" disabled={!!busy}>{busy || "Save the home page"}</button><button type="button" disabled={!!busy} onClick={() => confirm("Bring back the standard banner? Yours will be removed.") && save({banners: [], count: null}, "The standard banner is back.")}>Bring back the standard one</button></div></form>;
 }
 
@@ -144,9 +151,10 @@ function Questions({d, load}: P) {
   const edit = (e: EventView, b: object, t: string) => run("Saving…", async () => { await api("staff/edit", {id: e.id, ...b}); await done(t); });
   if (!d.events.length) return <p className="empty">No questions yet. Make the first one in Create.</p>;
   return <ul className="desk">{d.events.map((e) => { const linked = e.markets.some((m) => m.chain), n = e.markets.length, money = Number(seed);
-    return <li key={e.id}><Link to={`/q/${e.id}`}><b>{e.icon} {e.title}</b></Link><p className="mute">{e.done ? "Finished" : isOpen(e) ? `Closes ${date(e.closesAt, true)}` : "Closed"} · {pts(e.markets.reduce((a, m) => a + m.volume, 0))} pts{linked && ` · ${usd(e.markets.reduce((a, m) => a + (m.chain?.volume ?? 0), 0))} USDC`}{e.hidden && " · hidden"}</p>
+    return <li key={e.id}><Link to={`/q/${e.id}`}><b>{e.icon} {e.title}</b></Link><p className="mute">{e.done ? "Finished" : isOpen(e) ? `Closes ${date(e.closesAt, true)}` : "Closed"} · {pts(e.markets.reduce((a, m) => a + m.volume, 0))} pts{linked && ` · ${usd(e.markets.reduce((a, m) => a + (m.chain?.volume ?? 0), 0))} USDC`}{e.paused && !e.done && " · paused"}{e.hidden && " · hidden"}</p>
       <div className="chips">{d.staff.owner && <button disabled={!!busy} onClick={() => edit(e, {featured: !e.featured}, e.featured ? "Taken off the top." : "Now at the top of the home page.")}>{e.featured ? "★ On top" : "☆ Put on top"}</button>}
         <button disabled={!!busy} onClick={() => edit(e, {hidden: !e.hidden}, e.hidden ? "Visible again." : "Hidden.")}>{e.hidden ? "Show" : "Hide"}</button>
+        {isOpen(e) && (!linked || d.staff.owner) && <button disabled={!!busy} onClick={() => { const b = {paused: !e.paused}, t = e.paused ? "Buying is on again." : "Buying is paused. People can still sell."; if (!linked) return edit(e, b, t); return wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, "setMarketPaused", [e.markets.map((m) => BigInt(m.chain!.id)), !e.paused]); await api("staff/edit", {id: e.id, ...b}); await done(t); }) : ask("wallet"); }}>{e.paused ? "Resume" : "Pause"}</button>}
         {isOpen(e) && <button disabled={!!busy} onClick={() => confirm(`Close trading now for "${e.title}"? It can't be reopened.`) && (linked ? wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, "closeEarly", [e.markets.map((m) => BigInt(m.chain!.id))]); await api("staff/sync", {}); await done("Closed."); }) : ask("wallet") : edit(e, {close: true}, "Closed."))}>Close now</button>}
         {isOpen(e) && !linked && config.contract && <button onClick={() => setForm(form === e.id ? 0 : e.id)}>Open in USDC</button>}
         {linked && e.done && <button disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { for (const m of e.markets) await write(config.chainId, config.contract, "returnSeed", [BigInt(m.chain!.id)]); await done("The starting money went back to the creator."); }) : ask("wallet")}>Return starting money</button>}</div>
@@ -204,10 +212,12 @@ function Dev({load}: P) {
       <div className="scroll"><table><thead><tr><th>Subject</th><th>Questions</th><th>Points</th><th>USDC</th><th>Fees</th></tr></thead><tbody>{st.d.categories.map((x) => <tr key={x.category}><td>{x.category}</td><td>{x.questions}</td><td>{pts(x.volume)}</td><td>{usd(x.cVolume)}</td><td>{usd(x.cFees)}</td></tr>)}</tbody></table></div>
       <h3>Biggest questions</h3><div className="scroll"><table><thead><tr><th>Question</th><th>Points</th><th>USDC</th><th>Fees</th></tr></thead><tbody>{st.d.top.map((x) => <tr key={x.id}><td><Link to={`/q/${x.id}`}>{x.title}</Link></td><td>{pts(x.volume)}</td><td>{usd(x.cVolume)}</td><td>{usd(x.cFees)}</td></tr>)}</tbody></table></div></section>
     <section><h2>Fee rates for new USDC questions</h2><p className="mute">In basis points: 400 = 4%. Fee = shares × rate × price × (1 − price), so 4% means at most 1¢ on a 50¢ share. Open questions keep their rate. The highest allowed is 1000.</p>
-      <div className="two">{CATEGORIES.map((k) => { const r = Number(val(`fee.${k}`)) || 0; return input(`fee.${k}`, k, `Highest: ${(r / 400).toFixed(2)}¢ a share. Standard: ${FEE_RATES[k]}`); })}</div></section>
+      <div className="two">{CATEGORIES.filter((k) => s.focus === "all" || k === "Politics").map((k) => { const r = Number(val(`fee.${k}`)) || 0; return input(`fee.${k}`, k, `Highest: ${(r / 400).toFixed(2)}¢ a share. Standard: ${FEE_RATES[k]}`); })}</div></section>
     <section><h2>Free points</h2><div className="two">{input("start", "Points when joining")}{input("daily", "Points each day")}{input("seed", "Depth of new questions", "Higher: prices move less with each trade")}{input("approvals", "Approvers who must agree", "For points only. USDC always needs 2")}{input("blocked", "Countries without USDC", "Two-letter codes with commas, no spaces. Ask your lawyer")}</div>
       {dirty.length > 0 && <button className="btn main" disabled={!!busy} onClick={() => save(Object.fromEntries(dirty.map((k) => [k, v[k]!])))}>{busy || "Save changes"}</button>}
-      <button className="btn line" disabled={!!busy} onClick={() => save({paused: s.paused === "1" ? "0" : "1"}, s.paused === "1" ? "Points trading is on." : "Points trading is paused.")}>{s.paused === "1" ? "Resume points trading" : "Pause points trading"}</button></section>
+</section>
+    <section><h2>What the site is about</h2><div className="chips">{([["election", "Elections only"], ["all", "All of Nigeria"]] as const).map(([k, t]) => <button key={k} disabled={!!busy} aria-pressed={s.focus === k} className={s.focus === k ? "on" : ""} onClick={() => s.focus !== k && void save({focus: k}, k === "all" ? "All subjects are shown again." : "The site is about the elections only.")}>{t}</button>)}</div>
+      <p className="mute">Elections only hides sports, crypto, weather and the other subjects everywhere. Nothing is deleted.</p></section>
     <section><h2>Staff</h2><p className="mute">Creators can open questions. Approvers decide results. For USDC they must also be added on the contract, which asks for your wallet.</p>
       <ul className="desk">{st.d.people.map((p) => <li key={p.address}><b>{p.name}</b> <span className="mute">{short(p.address)} · {[p.creator && "creator", p.approver && "approver"].filter(Boolean).join(", ") || "removed"}</span><div className="chips"><button onClick={() => setWho({address: p.address, name: p.name, creator: !!p.creator, approver: !!p.approver})}>Change</button>
         {config.contract && <><button disabled={!!busy} onClick={() => tx("setCreator", [p.address, !!p.creator], p.creator ? "Can open USDC questions." : "Can no longer open USDC questions.")}>{p.creator ? "Allow" : "Remove"} creator on Base</button><button disabled={!!busy} onClick={() => tx("setApprover", [p.address, !!p.approver], p.approver ? "Approver in 48 hours." : "No longer an approver on Base.")}>{p.approver ? "Add" : "Remove"} approver on Base</button></>}</div></li>)}</ul>
@@ -216,24 +226,58 @@ function Dev({load}: P) {
     <section><h2>USDC contract</h2>{!config.contract ? <Deploy people={st.d.people} saved={() => all("Contract deployed and saved.")} chainId={Number(s.chainId)} /> : <>
       <p><a href={`${SCAN}/address/${config.contract}`} target="_blank" rel="noopener noreferrer">{config.contract}</a><br /><span className="mute">{NETWORK}</span></p>
       {c.d ? <><dl className="facts"><dt>Owner</dt><dd>{short(c.d.owner)}</dd><dt>Fees go to</dt><dd>{short(c.d.treasury)}</dd><dt>Most money per question</dt><dd>{usd(Number(c.d.cap))}</dd><dt>Objection deposit</dt><dd>{usd(Number(c.d.deposit))}</dd><dt>USDC in the vault</dt><dd>{usd(Number(c.d.held))}</dd><dt>Vault</dt><dd><a href={`${SCAN}/address/${c.d.vault}`} target="_blank" rel="noopener noreferrer">{short(c.d.vault)}</a></dd></dl>
-        <div className="chips"><button disabled={!!busy || !c.d.fees} onClick={() => tx("sendFees", [], "Fees sent to the treasury.")}>Collect {usd(Number(c.d.fees))} fees</button><button disabled={!!busy} onClick={() => tx("setPaused", [!c.d!.paused], c.d!.paused ? "Buying is on." : "Buying is paused. People can still sell and collect.")}>{c.d.paused ? "Resume buying" : "Pause buying"}</button>
-          <button disabled={!!busy} onClick={() => { const a = prompt("Most USDC one question may hold", String(Number(c.d!.cap) / 1e6)), b = a && prompt("Objection deposit in USDC", String(Number(c.d!.deposit) / 1e6)); if (a && b && Number(a) > 0 && Number(b) >= 0) void tx("setLimits", [BigInt(Math.round(Number(a) * 1e6)), BigInt(Math.round(Number(b) * 1e6))], "Limits saved."); }}>Change limits</button>
-          <button disabled={!!busy} onClick={() => { const a = prompt("Wallet that receives the fees (0x…)", c.d!.treasury); if (a && /^0x[0-9a-f]{40}$/i.test(a.trim())) void tx("setTreasury", [a.trim()], "Fees now go there."); }}>Change fee wallet</button></div></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
+        <div className="chips"><button disabled={!!busy} onClick={() => { const a = prompt("Most USDC one question may hold", String(Number(c.d!.cap) / 1e6)), b = a && prompt("Objection deposit in USDC", String(Number(c.d!.deposit) / 1e6)); if (a && b && Number(a) > 0 && Number(b) >= 0) void tx("setLimits", [BigInt(Math.round(Number(a) * 1e6)), BigInt(Math.round(Number(b) * 1e6))], "Limits saved."); }}>Change limits</button></div>
+        <p className="mute">Withdrawals and pause are in the Money tab.</p></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
       <p><button className={s.real === "1" ? "btn line" : "btn main"} disabled={!!busy} onClick={() => (s.real === "1" || confirm("This shows REAL MONEY trading to everyone. Has a lawyer cleared it and has the contract been checked by an outside auditor?")) && void save({real: s.real === "1" ? "0" : "1"}, s.real === "1" ? "The USDC side is hidden." : "The USDC side is live.")}>{s.real === "1" ? "Hide the USDC side" : "Show the USDC side to everyone"}</button></p>
-      <Published /></>}</section>
+      <p className="mute">The source code is not published. Basescan shows only the compiled code.</p></>}</section>
     <section><h2>What staff did</h2><ul className="log">{st.d.log.map((l, i) => <li key={i}>{l.what} <small>{short(l.address)} · {ago(l.at)}</small></li>)}</ul></section>
   </div>;
 }
 
-/** The source of both contracts, published by the server after a deploy. This only watches, and nudges it along. */
-function Published() {
-  const {config} = useApp(), p = useLoad(() => api<Proof>("staff/verify", {}), [config.contract], 20_000).d;
-  if (!p) return <p className="mute">Checking the public source code…</p>;
-  const line = (name: string, address: string, s: Source) => <li>{s.ok ? "✅" : "⏳"} <b>{name}</b> {s.ok ? "verified" : s.job ? "is being checked" : s.err ? "will be tried again" : "is next"}
-    {address && <> · <a href={`${SCAN}/address/${address}#code`} target="_blank" rel="noopener noreferrer">Basescan</a> · <a href={`https://repo.sourcify.dev/${config.chainId}/${address}`} target="_blank" rel="noopener noreferrer">Sourcify</a></>}{s.err && <small> {s.err}</small>}</li>;
-  return <><h3>Source code on the explorer</h3><ul className="log">{line("Market contract", p.contract, p.market)}{line("Vault", p.vault, p.safe)}</ul>
-    <p className="mute">This happens by itself and also goes to Basescan. It can take a few minutes, and you can close this page. If Basescan still doesn't show the market contract tomorrow: choose Standard JSON input there, compiler 0.8.28, and use <a href="/verify.json" download>this file</a>.</p></>;
+/** Withdrawals and the emergency stop. Everything here is a call the contract allows only its owner to make. */
+function Money({d, load}: P) {
+  const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), [f, setF] = useState({to: "", amount: "", token: ""});
+  const ended = d.events.filter((e) => e.done && e.markets.some((m) => m.chain)), ids = ended.flatMap((e) => e.markets.filter((m) => m.chain).map((m) => m.chain!.id));
+  const c = useLoad(async () => {
+    if (!config.contract) return null;
+    const r = <T,>(n: string, a: unknown[] = []) => read<T>(config.chainId, config.contract, n, a);
+    const [vault, owner, treasury, paused, fees, spare, list] = await Promise.all([r<string>("vault"), r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("feesReady"), r<bigint>("spare"), r<[{seedLeft: bigint; creator: string; settled: boolean}[], number[]]>("getMarkets", [ids.map(BigInt)])]);
+    return {owner, treasury, paused, fees: Number(fees), spare, seeds: new Map(ids.map((id, i) => [id, {left: Number(list[0][i]!.seedLeft), settled: list[0][i]!.settled, by: list[0][i]!.creator}])), held: Number(await usdcOf(config.chainId, vault))};
+  }, [config.contract, config.chainId, ids.join()], 30_000);
+  const tx = (n: string, a: unknown[], t: string) => wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, n, a); toast(t); await Promise.all([c.load(), load(), reload()]); }) : ask("wallet");
+  const pausedHere = config.paused, halt = (on: boolean) => c.d && !wallet ? ask("wallet") : run("Pausing…", async (step) => {
+    // The site first, because it is instant. Then Base, where the wallet has to agree.
+    if (pausedHere !== on) { await api("staff/settings", {paused: on ? "1" : "0"}); await reload(); }
+    if (c.d && c.d.paused !== on) { step("Check your wallet…"); await write(config.chainId, config.contract, "setPaused", [on]); await c.load(); }
+    toast(on ? "Everything is paused." : "Trading is on again.");
+  });
+  const good = (a: string) => /^0x[0-9a-f]{40}$/i.test(a), raw = BigInt(Math.round((Number(f.amount) || 0) * 1e6)), x = c.d, notOwner = !!x && !!wallet && wallet.toLowerCase() !== x.owner.toLowerCase();
+  const all = config.paused && (!config.contract || !!x?.paused), any = config.paused || !!x?.paused;
+  const back = ended.map((e) => ({e, list: e.markets.flatMap((m) => { const s = m.chain && x?.seeds.get(m.chain.id); return s && (s.left > 0 || !s.settled) ? [{id: m.chain!.id, ...s}] : []; })})).filter((r) => r.list.length);
+  return <div className="dev">
+    <section><h2>Pause everything</h2><p>{all ? <b>Buying is paused on every question.</b> : any ? <b>Only half paused. Press Pause everything to finish.</b> : "Trading is on."}</p>
+      <p className="mute">One press stops buying on all questions, {x ? "points and USDC. Your wallet asks once, because USDC is paused on Base itself" : "for everyone"}. People can still sell and collect. To pause one question only, use Questions.</p><div className="chips">
+      {!all && <button disabled={!!busy || (!!config.contract && !x)} onClick={() => confirm("Pause buying on every question?") && void halt(true)}>{busy || "Pause everything"}</button>}
+      {any && <button disabled={!!busy} onClick={() => void halt(false)}>{busy || "Resume everything"}</button>}</div></section>
+    {!config.contract ? <section><h2>Withdraw</h2><p className="empty">Withdrawals open here once the contract is deployed. You do that in Dev.</p></section> : !x ? <p className="empty">{c.err || "Reading the contract…"}</p> : <>
+      {notOwner && <p className="warn">Connect the owner wallet {short(x.owner)} to withdraw.</p>}
+      <section><h2>Fees</h2><p><b className="big">{usd(x.fees)}</b> ready. Goes to {short(x.treasury)}.</p><div className="chips">
+        <button disabled={!!busy || !x.fees} onClick={() => tx("sendFees", [], "Fees sent to your fee wallet.")}>Withdraw fees</button>
+        <button disabled={!!busy} onClick={() => { const a = prompt("Wallet that receives the fees (0x…)", x.treasury)?.trim(); if (a && good(a)) void tx("setTreasury", [a], "Fees now go there."); else if (a) toast("That is not a wallet address."); }}>Change fee wallet</button></div></section>
+      <section><h2>Starting money</h2><p className="mute">What is left of the money that opened a question. It returns to the wallet that put it in, after the question ends.</p>
+        {back.length ? <ul className="desk">{back.map(({e, list}) => <li key={e.id}><b>{e.icon} {e.title}</b><p className="mute">{list.every((s) => s.settled) ? usd(list.reduce((a, s) => a + s.left, 0)) : "Worked out when you withdraw. Goes"} to {short(list[0]!.by)}</p><div className="chips"><button disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { for (const s of list) await write(config.chainId, config.contract, "returnSeed", [BigInt(s.id)]); toast("The starting money was sent back."); await c.load(); }) : ask("wallet")}>Withdraw</button></div></li>)}</ul> : <p className="empty">Nothing to withdraw yet.</p>}</section>
+      <section><h2>Sent by mistake</h2><p>{x.spare ? <><b>{usd(Number(x.spare))}</b> USDC reached the contract and belongs to nobody.</> : "No stray USDC in the contract."} If someone sent money or another token to the contract address by accident, send it back from here.</p>
+        <form className="note" onSubmit={(e) => { e.preventDefault(); if (!wallet) return ask("wallet"); void run("Check your wallet…", async () => {
+          const token = f.token || await read<string>(config.chainId, config.contract, "usdc"), amount = f.token ? await tokenOf(config.chainId, f.token, config.contract) : raw;
+          if (!amount) throw new Error("There is none of that token in the contract.");
+          await write(config.chainId, config.contract, "rescue", [token, f.to, amount]); setF({to: "", amount: "", token: ""}); toast("Sent."); await c.load(); }); }}>
+          <label>Send to<input value={f.to} onChange={(e) => setF({...f, to: e.target.value.trim()})} placeholder="0x…" /></label>
+          <div className="two"><label>Amount in USDC<input inputMode="decimal" value={f.amount} disabled={!!f.token} onChange={(e) => setF({...f, amount: e.target.value})} placeholder={String(Number(x.spare) / 1e6)} /></label><label>Or another token's address<input value={f.token} onChange={(e) => setF({...f, token: e.target.value.trim()})} placeholder="0x… sends all of it" /></label></div>
+          <button className="btn main" disabled={!!busy || !good(f.to) || (f.token ? !good(f.token) : raw <= 0n || raw > x.spare)}>{busy || "Send"}</button></form></section>
+      <section><h2>Users' money</h2><p><b className="big">{usd(x.held)}</b> in the vault.</p><p className="mute">Nobody can withdraw this, us included. The vault pays only whoever holds the shares. If something goes wrong: pause buying, then have two approvers void the question in Results. Every share then pays $0.50, and people collect it themselves.</p></section></>}
+  </div>;
 }
+
 function Deploy({people, saved, chainId}: {people: Stats["people"]; saved: () => Promise<void>; chainId: number}) {
   const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [g, setG] = useState(() => { const kept = {treasury: "", approvers: people.filter((p) => p.approver).map((p) => p.address).join("\n"), cap: "1000", deposit: "20"}; try { return {...kept, ...JSON.parse(store.get("cv.deploy.form") ?? "{}") as typeof kept}; } catch { return kept; } });
   // Kept on this device, so a reload in the middle doesn't lose what was typed.

@@ -2,7 +2,7 @@
 import {alike} from "../shared/same.ts";
 import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
 import {base} from "viem/chains";
-import {CANDIDATES, CATEGORIES, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
+import {CANDIDATES, CATEGORIES, ELECTION_FRONT, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
@@ -118,6 +118,10 @@ export async function editEvent(db: D1Database, who: Staff, id: number, b: Recor
   const q: D1PreparedStatement[] = [];
   if (typeof b.featured === "boolean") q.push(db.prepare("UPDATE events SET featured=? WHERE id=?").bind(+b.featured, id));
   if (typeof b.hidden === "boolean") q.push(db.prepare("UPDATE events SET hidden=? WHERE id=?").bind(+b.hidden, id));
+  if (typeof b.paused === "boolean") {
+    if (e.chain && !who.owner) throw new Bad("This one is open in USDC. Only the owner can pause it.", 403);
+    q.push(db.prepare("UPDATE events SET paused=? WHERE id=?").bind(+b.paused, id));
+  }
   if (typeof b.keywords === "string") q.push(db.prepare("UPDATE events SET keywords=? WHERE id=?").bind(b.keywords.slice(0, 400), id));
   if (b.close === true) {
     if (e.chain) throw new Bad("This one is open in USDC. Close it on Base and the points side follows.");
@@ -150,7 +154,7 @@ export async function vote(db: D1Database, who: Staff, id: number, answer: strin
 const RULE: Partial<Record<keyof Settings, (v: string) => boolean>> = {
   real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453",
   contract: (v) => v === "" || isAddress(v, {strict: false}), approvals: (v) => /^[1-5]$/.test(v),
-  front: () => false, start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
+  front: () => false, focus: (v) => v === "election" || v === "all", start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
 };
 export async function setSettings(db: D1Database, who: Staff, b: Record<string, unknown>) {
   const entries = Object.entries(b).map(([k, v]) => [k, String(v).trim()] as [keyof Settings, string]);
@@ -168,7 +172,7 @@ export async function setSettings(db: D1Database, who: Staff, b: Record<string, 
   if (entries.length) await db.batch([...entries.map(([k, v]) => db.prepare("INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, v)), note(db, who, `Settings: ${entries.map((e) => e.join("=")).join(", ")}`)]);
 }
 
-export const frontOf = (raw: string): Front => { try { const f = JSON.parse(raw) as Front; return f.banners.length ? f : FRONT; } catch { return FRONT; } };
+export const frontOf = (raw: string, focus: string): Front => { const plain = focus === "all" ? FRONT : ELECTION_FRONT; try { const f = JSON.parse(raw) as Front; return f.banners.length ? f : {...plain, count: f.count}; } catch { return plain; } };
 /** The banners and countdown on the home page. An empty list brings back the standard banner. */
 export async function setFront(db: D1Database, who: Staff, b: Record<string, unknown>) {
   if (!Array.isArray(b.banners) || b.banners.length > 5) throw new Bad("You can have up to 5 banners.");
@@ -183,7 +187,7 @@ export async function setFront(db: D1Database, who: Staff, b: Record<string, unk
   const c = b.count as {title?: unknown; at?: unknown} | null, count = c ? {title: str(c.title, 3, 40, "Countdown"), at: Number(c.at)} : null;
   if (count && (!Number.isSafeInteger(count.at) || count.at < now() || count.at > now() + 3 * 365 * 86400)) throw new Bad("Pick a countdown date that is still to come.");
   await db.batch([db.prepare("INSERT INTO settings VALUES('front',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(JSON.stringify({banners, count})), note(db, who, `Home page: ${banners.map((x) => x.title).join(" | ") || "standard banner"}`)]);
-  return {front: frontOf(JSON.stringify({banners, count}))};
+  return {front: frontOf(JSON.stringify({banners, count}), (await settings(db)).focus)};
 }
 
 export async function setPerson(db: D1Database, who: Staff, b: Record<string, unknown>) {

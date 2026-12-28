@@ -1,6 +1,6 @@
 # Credivote Market
 
-Nigeria's prediction market. People trade Yes and No shares on football, the naira, music, crypto, elections and anything else happening in Nigeria.
+A prediction market for Nigeria's 2027 elections. People trade Yes and No shares on who becomes president, who gets the most votes in each state, and governorship races. The owner can switch the site to all subjects (sports, the naira, crypto and more) in Staff, Dev.
 
 - **Home page words**: staff change the banners and countdown in Staff, Home page.
 
@@ -43,7 +43,7 @@ Owner deploys both from Staff, Dev (two confirmations).
 
 ## What the owner can and can't do on the contract
 
-Can: list creators and approvers (a new approver waits 48 hours), pause buying, set the limit per question, choose the fee wallet.
+Can: list creators and approvers (a new approver waits 48 hours), pause buying (one question or all), set the limit per question, choose the fee wallet, and send back tokens that reached the market contract by mistake.
 Can't: take users' money, change a question's rules or closing time later, or decide a result alone.
 The owner does choose the approvers, so users trust the owner to choose honest, independent people.
 
@@ -53,7 +53,7 @@ The owner does choose the approvers, so users trust the owner to choose honest, 
 
 ```
 npm install && npm test && npm run build
-cd contracts && npm install && npm test   # npm run export after changing the contract
+cd contracts && npm install && npm test   # needs CredivoteMarket.sol, which is not published
 ```
 
 ## Pictures

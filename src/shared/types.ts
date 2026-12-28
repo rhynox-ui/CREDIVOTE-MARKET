@@ -11,7 +11,7 @@ export interface MarketView {
 }
 export interface EventView {
   id: number; title: string; category: Category; icon: string; rules: string; source: string;
-  closesAt: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean;
+  closesAt: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean; /** Buying is stopped for now. Selling still works. */ paused: boolean;
   keywords: string; state: string; markets: MarketView[];
 }
 export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null; image: string }
@@ -19,8 +19,10 @@ export interface NewsView { id: number; title: string; url: string; source: stri
 export interface Banner { top: string; title: string; text: string; button: string; to: string; image: string }
 export interface Front { banners: Banner[]; count: {title: string; at: number} | null }
 export const FRONT: Front = {banners: [{top: "What's happening in Nigeria", title: "Predict. Stake. Win.", text: "Football, the naira, music, the weather, elections. Pick a side and win if you're right.", button: "Explore questions", to: "/?s=All", image: ""}], count: null};
+/** The first card while the site is about the elections only. */
+export const ELECTION_FRONT: Front = {banners: [{top: "Nigeria decides 2027", title: "Who will be president?", text: "Back your candidate with your prediction. If you're right, you win.", button: "Pick your candidate", to: "/candidates", image: ""}], count: null};
 export interface Stats { traders: number; today: number }
-export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number }
+export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number; /** "all" shows every subject. Anything else: the elections only. */ focus: string }
 export interface Me { id: number; name: string; wallet: string | null; staff: boolean; balance: number; dailyAt: number; positions: Position[] }
 export interface Position { market: number; yes: number; no: number; spent: number; got: number }
 export interface Staff { address: string; owner: boolean; creator: boolean; approver: boolean; name: string }

@@ -17,12 +17,16 @@ const per = (x: number) => `${(x * 100).toFixed(1)}%`;
 /** Buys Yes with `spend` in a pool of the given depth. */
 const example = (spend: number, p = 0.5, depth = 5000, rate = 0) => { const pool = poolAt(p, depth, rate), f = buy(pool, true, BigInt(Math.round(spend * 1e6))); return {f, after: price(f.yes, f.no), avg: spend / (Number(f.shares) / 1e6), pool: {yes: f.yes, no: f.no, rate}}; };
 
+/** The subjects the site shows now. */
+const useSubjects = () => useApp().config.focus === "all" ? [...CATEGORIES] : CATEGORIES.filter((c) => c === "Politics");
+
 function Calculator() {
+  const subjects = useSubjects();
   const [spend, setSpend] = useState("100"), [chance, setChance] = useState(40), [cat, setCat] = useState<Category | "">("");
   const n = Math.min(Number(spend) || 0, 1e6), rate = cat ? FEE_RATES[cat] : 0, x = n > 0 ? example(n, chance / 100, 5000, rate) : null, unit = cat ? "USDC" : "points";
   return <div className="note calc"><b>Try a trade</b>
     <div className="two"><label>You spend on Yes<input inputMode="decimal" value={spend} onChange={(e) => setSpend(e.target.value.replace(/[^\d.]/g, ""))} /></label>
-      <label>Trading with<select value={cat} onChange={(e) => setCat(e.target.value as Category | "")}><option value="">Free points, no fee</option>{CATEGORIES.map((c) => <option key={c} value={c}>USDC, {c} question</option>)}</select></label></div>
+      <label>Trading with<select value={cat} onChange={(e) => setCat(e.target.value as Category | "")}><option value="">Free points, no fee</option>{subjects.map((c) => <option key={c} value={c}>USDC, {c === "Politics" ? "election" : c} question</option>)}</select></label></div>
     <label>Chance of Yes now: {chance}%<input type="range" min={2} max={98} value={chance} onChange={(e) => setChance(Number(e.target.value))} /></label>
     {x && <dl className="facts"><dt>Shares you get</dt><dd>{num(x.f.shares)}</dd><dt>Average price</dt><dd>{(x.avg * 100).toFixed(1)} for 100 shares</dd>{cat && <><dt>Fee, already inside</dt><dd>{num(x.f.fee)} USDC</dd></>}<dt>Chance after your trade</dt><dd>{per(x.after)}</dd><dt>Paid if Yes wins</dt><dd>{num(x.f.shares)} {unit}</dd><dt>Paid if No wins</dt><dd>0</dd></dl>}
     <small>For a pool with a depth of 5,000. Deeper pools move less.</small></div>;
@@ -30,9 +34,9 @@ function Calculator() {
 
 function Start() {
   const {config} = useApp();
-  return <><p className="lead-p">Credivote Market lets you trade on what will happen in Nigeria: who lifts the cup, where the naira closes, whether it rains in Lagos on Friday, who wins an election. If you are right, your shares pay out. If you are wrong, they are worth nothing.</p>
+  return <><p className="lead-p">Credivote Market lets you trade on Nigeria's 2027 elections: who becomes president, and who gets the most votes in each state. It is a prediction market, not a real vote. If you are right, your shares pay out. If you are wrong, they are worth nothing.</p>
     <H>The idea in one example</H>
-    <p>A question asks: "Will the Super Eagles win on Saturday?" Yes costs 60 and No costs 40, out of 100. You think they will win, so you spend 60 points and get about 100 Yes shares.</p>
+    <p>A question asks: "Will the election go to a run-off?" Yes costs 60 and No costs 40, out of 100. You think it will, so you spend 60 points and get about 100 Yes shares.</p>
     <ul><li>They win: each Yes share pays 1 point. You get 100 back, a profit of 40.</li><li>They lose or draw: Yes shares pay nothing. You lose the 60.</li><li>They score early and Yes rises to 80 before trading closes: you can sell then for about 80 and keep a profit of 20, whatever happens next.</li></ul>
     <p>The price is also a forecast. Yes at 60 means the people trading think there is about a 60% chance.</p>
     <H>Two ways to trade</H>
@@ -66,11 +70,11 @@ function Trading() {
     <H>Holding both sides</H>
     <p>Nothing stops you from holding Yes and No in the same question. Each pair will pay exactly 1, so buying both on purpose gains nothing.</p>
     <H>Closing time</H>
-    <p>Trading stops at the time shown on the question, in your own time zone. Staff can stop it earlier if the answer becomes known, but nobody can reopen a closed question or move the closing time later.{config.paused && " Trading is paused at the moment."}</p></>;
+    <p>Trading stops at the time shown on the question, in your own time zone. Staff can stop it earlier if the answer becomes known, but nobody can reopen a closed question or move the closing time later.{config.paused && " Buying is paused at the moment."}</p></>;
 }
 
-const Questions = () => <><p className="lead-p">Three kinds of question, one rule for all of them: the written rules decide, not the title and not what feels fair afterwards.</p>
-  <H>Yes or No</H><p>One thing happens or it doesn't. "Will the official naira rate be below ₦1,400 to $1 on 31 January 2027?" Opens at 50%.</p>
+const Questions = () => <><p className="lead-p">One rule for every question: the written rules decide, not the title and not what feels fair afterwards.</p>
+  <H>Yes or No</H><p>One thing happens or it doesn't. "Will the 2027 presidential election go to a run-off?" Opens at 50%.</p>
   <H>Several answers</H>
   <p>"Who will win the 2027 presidential election?" has one line for each answer, and each line is its own Yes or No market with its own price. With six answers each opens at about 17%.</p>
   <ul><li>Buy <b>Yes</b> on a candidate if you think they will win.</li><li>Buy <b>No</b> on a candidate if you think anyone else will win. You don't have to know who.</li><li>When the result is known, Yes pays on the winner and No pays on everybody else.</li></ul>
@@ -78,8 +82,6 @@ const Questions = () => <><p className="lead-p">Three kinds of question, one rul
   <H>State questions</H>
   <p>There is one for each of the 36 states and the FCT: which presidential candidate gets the most valid votes there, in the result INEC announces for the first round. It says nothing about who becomes president. A candidate can win your state and lose the country, and the two questions pay separately.</p>
   <p>This is only about the presidential vote. Governorship elections are not part of it.</p>
-  <H>Random questions</H>
-  <p>Anything that fits nowhere else: whether it will rain in Lagos on Friday, whether the national grid will fail this month. They have their own section on the home page and work like every other question, with written rules and a named source.</p>
   <H>"Another candidate"</H><p>Covers every name on INEC's final list that doesn't have its own line. If one of them wins, "Another candidate" pays.</p>
   <H>How a good rule reads</H>
   <p>Before you trade, find three things in the rules: what must happen, by when, and who announces it. For the presidential election that is the candidate INEC officially declares and returns as winner. A run-off counts. Later court cases don't change the result.</p>
@@ -118,21 +120,21 @@ function Usdc() {
     <H>Selling and collecting</H>
     <p>Both take one confirmation and no permission. Your wallet sends the shares to the market contract, and the contract pays USDC back in the same transaction. If anything is wrong, such as a price that has moved too far, the whole transaction is undone and you still have your shares.</p>
     <H>Limits</H>
-    <p>Each question has a maximum amount of USDC it can hold, shown to staff and written in the contract. When it is full, buying stops until someone sells. In an emergency the owner can pause buying. Selling and collecting can't be paused.</p>
+    <p>Each question has a maximum amount of USDC it can hold, shown to staff and written in the contract. When it is full, buying stops until someone sells. In an emergency the owner can pause buying, on one question or on all of them. Selling and collecting can't be paused.</p>
     <H>If this website disappears</H>
     <p>Your shares and the USDC behind them are not on our website. When a result is final, anyone can call <code>settle</code> on the market contract, and then you call <code>redeemPositions</code> on the vault with your own wallet. <Link to="/docs/contracts">Smart contracts</Link> has the exact calls.</p>
     <H>Countries</H><p>USDC trading is not offered everywhere. If it isn't available where you are, the ticket says so and you can use free points. You are responsible for knowing the law and any tax that applies to you.</p></>;
 }
 
 function Fees() {
-  const pc = [10, 30, 50, 70, 90];
+  const subjects = useSubjects(), pc = [10, 30, 50, 70, 90];
   return <><p className="lead-p">Free points have no fees. USDC trades have one fee, taken when you buy and when you sell. There is nothing to pay on winnings, deposits or waiting.</p>
     <H>The formula</H><Code>{"fee = shares × rate × price × (1 − price)"}</Code>
     <p>The last part makes the fee largest at 50%, where the outcome is most uncertain, and close to zero when a question is nearly decided. "Price" is what you pay for one share, from 0 to 1.</p>
     <H>Rates</H>
     <p>In USDC, for 100 shares bought at each price:</p>
-    <Table head={["Subject", "Rate", ...pc.map((p) => `at ${p}¢`)]} rows={CATEGORIES.map((c) => [c, `${FEE_RATES[c] / 100}%`, ...pc.map((p) => (100 * (FEE_RATES[c] / 1e4) * (p / 100) * (1 - p / 100)).toFixed(2))])} />
-    <p>So 100 Politics shares at 50¢ cost 50 USDC, and {(100 * 0.04 * 0.25).toFixed(2)} USDC of fee. The ticket always shows the exact figure before you confirm, already included in the amount you typed.</p>
+    <Table head={["Subject", "Rate", ...pc.map((p) => `at ${p}¢`)]} rows={subjects.map((c) => [c === "Politics" ? "Elections" : c, `${FEE_RATES[c] / 100}%`, ...pc.map((p) => (100 * (FEE_RATES[c] / 1e4) * (p / 100) * (1 - p / 100)).toFixed(2))])} />
+    <p>So 100 election shares at 50¢ cost 50 USDC, and {(100 * 0.04 * 0.25).toFixed(2)} USDC of fee. The ticket always shows the exact figure before you confirm, already included in the amount you typed.</p>
     <p>A question keeps the rate it opened with until the end. The contract refuses any rate above 10%, which is at most 2.5¢ a share.</p>
     <H>Other costs</H>
     <ul><li><b>Network fee.</b> Paid in ETH to Base, not to us.</li><li><b>Price movement.</b> A big order moves the price against itself. It isn't a fee, but it costs you. See <Link to="/docs/trading#why-a-big-trade-costs-more">Trading</Link>.</li></ul>
@@ -168,7 +170,7 @@ function Contracts() {
   const {config} = useApp();
   return <><p className="lead-p">For developers, and for anyone who wants to check our claims. Two contracts do everything on the USDC side.</p>
     <Table head={["Contract", "Job"]} rows={[["ConditionalTokens (vault)", <>Holds all USDC and issues the shares. Published by <Out to="https://github.com/gnosis/conditional-tokens-contracts">Gnosis</Out>, also used by Polymarket, deployed unchanged.</>], ["CredivoteMarket", "Prices, approvers, results and fees. Written by us."]]} />
-    <p>{config.contract ? <>CredivoteMarket on {NETWORK}: <Out to={`${SCAN}/address/${config.contract}`}><code>{config.contract}</code></Out>. Its <code>vault()</code> function gives the vault's address.</> : "They are not deployed yet. The addresses will appear here."} The source code is <Out to="https://github.com/rhynox-ui/CREDIVOTE-MARKET">on GitHub</Out>.</p>
+    <p>{config.contract ? <>CredivoteMarket on {NETWORK}: <Out to={`${SCAN}/address/${config.contract}`}><code>{config.contract}</code></Out>. Its <code>vault()</code> function gives the vault's address.</> : "They are not deployed yet. The addresses will appear here."} The source code of our own part is not published.</p>
     <H>Where the money is</H>
     <p>One USDC in the vault makes one Yes and one No. That is the only way shares come into being, so every pair is backed in full at all times. The pool is funded by whoever opens the question, and that seed is at risk like any trader's money.</p>
     <H>Calls</H>
@@ -189,11 +191,11 @@ function Contracts() {
   [1, 2]         // both sides; the losing one pays 0
 )`}</Code>
     <H>What the owner can do</H>
-    <Table head={["Can", "Can't"]} rows={[["List who may open questions", "Take USDC or shares from users or the vault"], ["Add approvers (48-hour wait) and remove them", "Decide a result alone"], ["Pause buying", "Pause selling or collecting"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Choose where fees are sent", "Upgrade or replace the contract's code"]]} />
+    <Table head={["Can", "Can't"]} rows={[["List who may open questions", "Take USDC or shares from users or the vault"], ["Add approvers (48-hour wait) and remove them", "Decide a result alone"], ["Pause buying, on one question or all", "Pause selling or collecting"], ["Send back tokens that reached the market contract by mistake (rescue)", "Use rescue on USDC that belongs to anyone: fees, deposits, refunds or a creator's starting money"], ["Set the limit for each question and the deposit", "Change rules, fee rate or a later closing time on an open question"], ["Choose where fees are sent", "Upgrade or replace the contract's code"]]} />
     <H>Fixed numbers</H>
     <Table head={["Rule", "Value"]} rows={[["Approvers who must agree", "2"], ["Time to object", "24 hours"], ["Wait for a new approver", "48 hours"], ["Anyone can void after", "30 days without a result"], ["Highest fee rate", "10%"]]} />
     <H>Audits</H>
-    <p>The vault code was reviewed by <Out to="https://www.chainsecurity.com/security-audit/polymarket-conditional-tokens">ChainSecurity</Out> for Polymarket. CredivoteMarket has a test suite you can run yourself, including random trading checked to the last unit, but no outside audit.</p></>;
+    <p>The vault code was reviewed by <Out to="https://www.chainsecurity.com/security-audit/polymarket-conditional-tokens">ChainSecurity</Out> for Polymarket. We test CredivoteMarket ourselves, including random trading checked to the last unit. It has had no outside audit, and its source is not public, so you are trusting us on that part.</p></>;
 }
 
 const FAQ: [string, ReactNode][] = [
@@ -207,7 +209,7 @@ const FAQ: [string, ReactNode][] = [
   ["Can I turn points into money?", "No. Points can't be bought, sold, sent or cashed out. Anyone offering to do it is cheating you."],
   ["Can I pay with naira or a card?", "Not at the moment. USDC trading takes only USDC on Base."],
   ["Is there an app?", "No. Any app in a store with our name is not ours. You can add the website to your phone's home screen from the browser menu."],
-  ["A news story is wrong", "Headlines come from Nigerian publishers and crypto news sites, and open on their websites. We don't write them. Tell us on X if one is linked to the wrong question."],
+  ["A news story is wrong", "Headlines come from Nigerian publishers and open on their websites. We don't write them. Tell us on X if one is linked to the wrong question."],
   ["How do I delete my account?", "There is no button for it yet. Write to @Creditvote on X with your account name. Trades made on Base can't be deleted by anyone."]];
 const Help = () => <><p className="lead-p">Short answers to the things people run into. If yours isn't here, write to <Out to="https://x.com/Creditvote">@Creditvote on X</Out>. Never put your recovery phrase in a message.</p>{FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}</>;
 

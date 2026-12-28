@@ -95,3 +95,7 @@ main>section.market{margin-top:22px}.market>.h h2{font-size:1.45rem;font-weight:
 /* election clock in the footer */
 .brand{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:14px 18px}.vote{display:grid;gap:6px;justify-items:center;text-align:center;color:var(--ink)}.vote>b{font-size:.8rem;font-weight:700;white-space:nowrap}.vote>span{display:flex;gap:5px}.vote>span>span{display:grid;justify-items:center;min-width:38px;padding:5px 3px;background:#fff;border:1px solid var(--line);border-radius:9px}.vote strong{font:800 1rem "Montserrat Variable",sans-serif;font-variant-numeric:tabular-nums;color:var(--deep);line-height:1.2}.vote small{font-size:.7rem;color:var(--soft)}.vote:hover b{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:420px){.brand{gap:10px 8px}.vote>span{gap:3px}.vote>span>span{min-width:32px}.vote strong{font-size:.9rem}}
+
+@media(max-width:700px){.three .map{order:0}}@media(min-width:861px){.sub-top.votes{display:none}}
+.dev .big{font:700 1.6rem Montserrat,sans-serif}
+.dev .chips{margin-top:12px}

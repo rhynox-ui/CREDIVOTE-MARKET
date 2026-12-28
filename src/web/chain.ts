@@ -59,6 +59,7 @@ async function submit(chainId: number, address: string, functionName: string, ar
 }
 export const write = async (chainId: number, address: string, functionName: string, args: unknown[], abi = ABI) => done(chainId, await submit(chainId, address, functionName, args, abi));
 export const read = <T,>(chainId: number, address: string, functionName: string, args: unknown[] = []) => reader(chainId).readContract({address: address as Address, abi: ABI, functionName, args}) as Promise<T>;
+export const tokenOf = (chainId: number, token: string, who: string) => reader(chainId).readContract({address: token as Address, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});
 export const usdcOf = (chainId: number, who: string) => reader(chainId).readContract({address: USDC[chainId]!, abi: erc20Abi, functionName: "balanceOf", args: [who as Address]});
 
 /** Allows exactly this amount, not an unlimited one. */

@@ -6,7 +6,7 @@ import site, {preview} from "../src/worker/index.ts";
 const worker = {fetch: (req: never, env: Parameters<typeof site.fetch>[1]) => site.fetch(req, env, {waitUntil: () => {}} as never)};
 import {link, sync, type Read} from "../src/worker/chain.ts";
 import {verify} from "../src/worker/verify.ts";
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
 import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
@@ -35,6 +35,8 @@ async function app() {
   return {env, db: env.DB, call, signIn, boss, join, open, closeNow, owner, setIp: (n: number) => { ip = n; }};
 }
 
+/** Every subject, instead of the elections only. */
+const allSubjects = (db: Env["DB"]) => db.prepare("INSERT INTO settings VALUES('focus','all')").run();
 test("nobody can create a question except the people the owner adds", async () => {
   const x = await app();
   const body = {title: "Will it rain in Abuja tomorrow?", rules: RULES, source: "NiMet", category: "Politics", closesAt: now() + 9999};
@@ -200,7 +202,7 @@ const RSS = `<rss><channel><title>Feed</title><item><title><![CDATA[INEC announc
 <item><title>Bad link</title><link>javascript:alert(1)</link></item><item><title>Tinubu elsewhere</title><link>https://evil.com/a</link></item>
 <item><title>Ten ways to cook rice</title><link>https://punchng.com/rice</link></item><item><title>Naira gains against dollar &amp; pound</title><link>https://www.punchng.com/naira</link></item></channel></rss>`;
 test("news: only the publisher's links, only our subjects, tied to the right question, never twice", async () => {
-  const x = await app();
+  const x = await app(); await allSubjects(x.db);
   await x.open({title: "Who will win the 2027 election?", keywords: "INEC, election"});
   assert.equal(parseFeed(RSS, "punchng.com", now()).length, 3);
   const get = (async () => new Response(`${RSS}<meta property="og:image" content="https://punchng.com/i.jpg">`)) as unknown as typeof fetch;
@@ -387,7 +389,7 @@ test("a removed approver's vote no longer counts for points", async () => {
 });
 
 test("random questions: their own subject, only from people on the list", async () => {
-  const x = await app(), ada = await x.join("Ada");
+  const x = await app(), ada = await x.join("Ada"); await allSubjects(x.db);
   const q = {title: "Will it rain in Lagos on Friday?", icon: "🌧️", category: "Random", answers: [], rules: "Yes if the hourly history shows rain in any hour. Otherwise No.", source: "timeanddate.com", closesAt: now() + 86400, keywords: ""};
   assert.equal((await x.call("staff/create", q, ada)).status, 401);
   const {id} = await x.call("staff/create", q, x.boss);
@@ -398,7 +400,7 @@ test("random questions: their own subject, only from people on the list", async 
 });
 
 test("the banner on the home page is written by staff, and only links inside the site", async () => {
-  const x = await app(), ada = await x.join("Ada"), b = {top: "Saturday, 5pm", title: "Super Eagles v Ghana", text: "Will they win?", button: "Trade now", to: "/q/1", image: ""};
+  const x = await app(), ada = await x.join("Ada"), b = {top: "Saturday, 5pm", title: "Super Eagles v Ghana", text: "Will they win?", button: "Trade now", to: "/q/1", image: ""}; await allSubjects(x.db);
   assert.equal((await x.call("home")).front.banners[0].title, "Predict. Stake. Win.");
   assert.equal((await x.call("staff/front", {banners: [b], count: null}, ada)).status, 401);
   const at = now() + 86400;
@@ -415,7 +417,7 @@ test("the banner on the home page is written by staff, and only links inside the
 });
 
 test("crypto news: every story of a crypto site counts, adverts don't, and it never crowds out the rest", async () => {
-  const x = await app(), at = (n: string) => FEEDS.findIndex((f) => f.name === n), item = (t: string, u: string) => `<item><title>${t}</title><link>${u}</link><enclosure url="https://p.ng/1.jpg" type="image/jpeg"/></item>`;
+  const x = await app(), at = (n: string) => FEEDS.findIndex((f) => f.name === n), item = (t: string, u: string) => `<item><title>${t}</title><link>${u}</link><enclosure url="https://p.ng/1.jpg" type="image/jpeg"/></item>`; await allSubjects(x.db);
   const feed = (xml: string) => (async () => new Response(`<rss>${xml}</rss>`)) as unknown as typeof fetch;
   await readNews(x.db, at("Punch"), feed(item("INEC speaks", "https://punchng.com/a")));
   await readNews(x.db, at("Cointelegraph"), feed(item("Ad", "https://cointelegraph.com/sponsored/x") + Array.from({length: 30}, (_, i) => item(`Solana story ${i}`, `https://cointelegraph.com/news/${i}`)).join("")));
@@ -468,7 +470,11 @@ test("staff can post as many questions as they like without points, but never th
 });
 
 test("the source is published once, with a file explorers accept", async () => {
-  const x = await app(), file = readFileSync(new URL("../public/verify.json", import.meta.url), "utf8"), input = JSON.parse(file);
+  const x = await app(), at = new URL("../contracts/verify.json", import.meta.url), file = existsSync(at) ? readFileSync(at, "utf8") : JSON.stringify({language: "Solidity", sources: {"contracts/CredivoteMarket.sol": {content: "contract CredivoteMarket"}}, settings: {}}), input = JSON.parse(file);
+  // Nothing is sent anywhere unless the owner's setting says so.
+  await x.db.prepare("INSERT INTO settings VALUES('contract','0x00000000000000000000000000000000000000cc')").run();
+  assert.equal(await verify(x.env, true, (() => { throw new Error("must not be called"); }) as never), null);
+  await x.db.prepare("DELETE FROM settings WHERE k='contract'").run(); await x.db.prepare("INSERT INTO settings VALUES('publish','1')").run();
   assert.deepEqual(Object.keys(input).sort(), ["language", "settings", "sources"]);
   assert.ok(input.sources["contracts/CredivoteMarket.sol"].content.includes("contract CredivoteMarket"));
   assert.equal((await x.call("staff/verify", {}, {})).status, 401);
@@ -502,4 +508,43 @@ test("the source is published once, with a file explorers accept", async () => {
   assert.equal((await x.call("staff/settings", {contract: vault}, x.boss)).status, 200);
   assert.equal((await verify(env, false, down, async () => { throw new Error("offline"); }))!.market.ok, false);
   assert.ok(!JSON.stringify(await x.call("home")).includes("sourc" + "e\":{"));
+});
+
+test("elections only: other subjects and other news are hidden, never deleted, and one switch brings them back", async () => {
+  const x = await app();
+  await x.open({title: "Will the 2027 presidential election go to a run-off?", category: "Politics"});
+  await x.open({title: "Will the Super Eagles win on 3 January 2027?", category: "Sports"});
+  const add = (id: number, title: string, category: string) => x.db.prepare("INSERT INTO news(id,url,title,source,category,at,image) VALUES(?,?,?,'Punch',?,?,'https://punchng.com/a.jpg')").bind(id, `https://punchng.com/${id}`, title, category, now()).run();
+  await add(1, "INEC releases final list of candidates", "Politics"); await add(2, "Police arrest two over stolen goats", "Politics"); await add(3, "Bitcoin falls below $80,000", "Crypto");
+  await add(4, "Remi Tinubu visits a school", "Politics"); await add(5, "2027: Atiku challenges Tinubu to debate", "Politics");
+  const h = await x.call("home");
+  assert.equal(h.config.focus, "election");
+  assert.deepEqual(h.events.map((e: EventView) => e.category), ["Politics"]);
+  assert.deepEqual(h.news.map((n: {id: number}) => n.id).sort(), [1, 5]);
+  assert.deepEqual((await x.call("news")).news.map((n: {id: number}) => n.id).sort(), [1, 5]);
+  assert.match(h.front.banners[0].top, /decides/);
+  assert.equal((await x.call("staff/settings", {focus: "sports"}, x.boss)).status, 400);
+  assert.equal((await x.call("staff/settings", {focus: "all"})).status, 401);
+  assert.equal((await x.call("staff/settings", {focus: "all"}, x.boss)).status, 200);
+  const all = await x.call("home"); // three stories a subject at most
+  assert.deepEqual([all.events.length, all.news.length], [2, 4]);
+});
+
+test("one question can be paused: buying stops, selling works, and it can be resumed", async () => {
+  const x = await app(), id = (await x.open({title: "Will the election go to a run-off?", category: "Politics"})).id as number;
+  const q = async () => (await x.call("home")).events.find((e: EventView) => e.id === id) as EventView, m = (await q()).markets[0]!.id;
+  const ann = await x.join("Ann"), o = (buy: boolean, amount: number) => x.call("trade", {market: m, yes: true, buy, amount, min: 0}, ann);
+  assert.equal((await o(true, 50e6)).status, 200);
+  assert.equal((await x.call("staff/edit", {id, paused: true}, ann)).status, 401);
+  assert.equal((await x.call("staff/edit", {id, paused: true}, x.boss)).status, 200);
+  assert.equal((await q()).paused, true);
+  assert.equal((await o(true, 50e6)).status, 400);
+  assert.equal((await o(false, 10e6)).status, 200);
+  await x.call("staff/edit", {id, paused: false}, x.boss);
+  assert.equal((await o(true, 50e6)).status, 200);
+  // Everything at once.
+  assert.equal((await x.call("staff/settings", {paused: "1"}, x.boss)).status, 200);
+  assert.deepEqual([(await o(true, 50e6)).status, (await o(false, 10e6)).status], [400, 200]);
+  await x.call("staff/settings", {paused: "0"}, x.boss);
+  assert.equal((await o(true, 50e6)).status, 200);
 });

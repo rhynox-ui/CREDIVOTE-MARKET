@@ -75,16 +75,15 @@ export const Icon = ({n}: {n: string}) => <svg className="i" viewBox="0 0 24 24"
 export function Menu({close}: {close: () => void}) {
   const {me, ask, signOut, path, config, mode, setMode} = useApp();
   const row = (to: string, t: string, i: string, more?: string) => <Link to={to} className={`it ${path === to ? "on" : ""}`} onClick={close}><Icon n={i} />{t}{more && <small>{more}</small>}</Link>;
+  const live = <>{row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}</>, vote = <>{row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}</>;
   return <Sheet title="Menu" side close={close}>
     {me ? <div className="mecard"><Link to="/portfolio" onClick={close}><b>{me.name}</b><small>{pts(me.balance)} points{me.wallet ? ` · ${short(me.wallet)}` : ""}</small></Link>{!me.wallet && <button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button>}</div>
       : <div className="mecard"><small>Start with {config.start.toLocaleString("en")} free points.</small><button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button><button className="btn line" onClick={() => ask("join")}>Join without a wallet</button></div>}
     {config.real && <div className="switch wide" role="group" aria-label="Points or USDC">{(["points", "usdc"] as const).map((m) => <button key={m} aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => setMode(m)}>{m === "usdc" ? "USDC" : "Free points"}</button>)}</div>}
     <nav className="items"><button className="it" onClick={() => ask("search")}><svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5" /></svg>Search</button>
-      <h3>Markets</h3>{row("/", "All questions", "home")}
-      <div className="subj">{CATEGORIES.map((c) => <Link key={c} to={`/?s=${c}`} onClick={close}>{c}</Link>)}</div>
-      
-      {row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}
-      <h3>2027 elections</h3>{row("/elections", "Overview", "page")}{row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}
+      {config.focus === "all" ? <><h3>Markets</h3>{row("/", "All questions", "home")}
+        <div className="subj">{CATEGORIES.map((c) => <Link key={c} to={`/?s=${c}`} onClick={close}>{c}</Link>)}</div>{live}
+        <h3>2027 elections</h3>{row("/elections", "Overview", "page")}{vote}</> : <><h3>2027 elections</h3>{row("/", "President", "home")}{vote}{live}</>}
       <h3>You</h3>{row("/portfolio", "Portfolio", "bag", me ? undefined : "Daily points")}{me?.wallet && row("/wallet", "Wallet", "wallet", "USDC and ETH")}{row("/?s=Saved", "Saved questions", "save")}{me && row(`/u/${me.id}`, "Public profile", "user")}{me?.staff && row("/staff", "Staff", "key")}
       <h3>Learn</h3>{row("/docs/start", "How it works", "help")}{row("/docs", "Full guide", "book")}{row("/docs/fees", "Fees", "percent")}{row("/docs/safety", "Safety and risks", "shield")}{row("/docs/help", "Problems and answers", "help")}{row("/terms", "Terms and privacy", "page")}
       <a className="it" href="https://x.com/Creditvote" target="_blank" rel="noopener noreferrer"><Icon n="x" />Follow @Creditvote</a>

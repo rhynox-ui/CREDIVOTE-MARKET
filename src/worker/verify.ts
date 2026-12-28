@@ -1,4 +1,5 @@
-// Publishes the source of both contracts after they are deployed, so anyone can read what the code on Base does.
+// Off: the source is not published. With the setting `publish` at 1 and verify.json (contracts/export.cjs) on the site, this
+// publishes the source of both contracts, so anyone can read what the code on Base does.
 // Sourcify checks it and passes it on to Basescan. It is free and needs no key. The cron carries on until it is done.
 import {createPublicClient, type Hex} from "viem";
 import {base} from "viem/chains";
@@ -33,7 +34,8 @@ async function step(s: Source, address: string, path: string, body: () => Promis
 
 /** One step further each time. Finished or given up means it does nothing, unless a person asks for it (`again`). */
 export async function verify(env: Env, again = false, get: typeof fetch = (...a) => fetch(...a), findVault = vaultOf(env)): Promise<Proof | null> {
-  const {contract} = await settings(env.DB);
+  const {contract, publish} = await settings(env.DB);
+  if (publish !== "1") return null;
   if (!contract) { if (again) throw new Bad("Deploy the contract first."); return null; }
   const row = await env.DB.prepare("SELECT v FROM settings WHERE k='source'").first<{v: string}>();
   let p = row ? JSON.parse(row.v) as Proof : null;

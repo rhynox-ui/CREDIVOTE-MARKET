@@ -79,12 +79,13 @@ export async function daily(db: D1Database, id: number) {
 export interface Order { market: number; yes: boolean; buy: boolean; amount: number; min: number }
 export async function trade(db: D1Database, user: number, o: Order) {
   if (![o.market, o.amount, o.min].every((x) => Number.isSafeInteger(x) && x >= 0) || o.amount < 1 || o.amount > 1e15) throw new Bad("Check the amount.");
-  if ((await settings(db)).paused === "1") throw new Bad("Trading is paused for a moment.");
+  if (o.buy && (await settings(db)).paused === "1") throw new Bad("Buying is paused for a moment. You can still sell.");
   for (let attempt = 0; attempt < 4; attempt++) {
     const t = now();
-    const m = await db.prepare("SELECT m.y, m.n, m.ver, m.result, e.closes_at c, e.hidden h FROM markets m JOIN events e ON e.id=m.event_id WHERE m.id=?").bind(o.market).first<{y: number; n: number; ver: number; result: number; c: number; h: number}>();
+    const m = await db.prepare("SELECT m.y, m.n, m.ver, m.result, e.closes_at c, e.hidden h, e.paused s FROM markets m JOIN events e ON e.id=m.event_id WHERE m.id=?").bind(o.market).first<{y: number; n: number; ver: number; result: number; c: number; h: number; s: number}>();
     if (!m || m.h) throw new Bad("This question is not available.", 404);
     if (m.result || m.c <= t) throw new Bad("Trading on this question is closed.");
+    if (m.s && o.buy) throw new Bad("Buying on this question is paused for a moment. You can still sell.");
     const have = await db.prepare("SELECT u.balance, COALESCE(p.yes,0) yes, COALESCE(p.no,0) no FROM users u LEFT JOIN positions p ON p.user_id=u.id AND p.market_id=? WHERE u.id=?").bind(o.market, user).first<{balance: number; yes: number; no: number}>();
     if (!have) throw new Bad("Join first.", 401);
     if (o.buy ? have.balance < o.amount : (o.yes ? have.yes : have.no) < o.amount) throw new Bad(o.buy ? "You don't have enough points." : "You don't have that many shares.");

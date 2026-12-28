@@ -2,9 +2,9 @@
 import {useState} from "react";
 import {CANDIDATES, STATES, VOTING, type EventView} from "../shared/types.ts";
 import {pct} from "./api.ts";
-import {Countdown} from "./hero.tsx";
+import {Countdown, Deck} from "./hero.tsx";
 import {MAP} from "./map.ts";
-import {Change, isOpen, Link, money, useApp, view, type Mode} from "./ui.tsx";
+import {Card, Change, isOpen, Link, money, News, useApp, view, type Mode} from "./ui.tsx";
 
 const PARTY: Record<string, string> = {APC: "#1257c9", ADC: "#c04a00", NDC: "#14700a", APM: "#6a2fc4", PDP: "#b3382c"};
 const split = (label: string) => { const m = /^(.*) \((\w+)\)$/.exec(label); return {name: m?.[1] ?? label, party: m?.[2] ?? ""}; };
@@ -75,4 +75,19 @@ export function CandidatesPage() {
   return <><h1>Candidates</h1><p className="sub">The chance traders give each one to win the presidency, and the states where they lead. Other names on INEC's list are covered by "Another candidate".</p>
     <ul className="cands all">{rows(e, mode).map((c) => { const ahead = st.filter((x) => split(view(x, mode).top[0]!.m.label).name === c.name).map((x) => x.state).sort();
       return <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} />{c.p !== null && <i className="meter"><i style={{width: `${c.p * 100}%`}} /></i>}{st.length > 0 && <small>{ahead.length ? `Leads in ${ahead.length}: ${ahead.join(", ")}` : "Not leading in any state yet"}</small>}</span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="btn main">{c.open ? "Trade" : "View"}</Link></>}</li>; })}</ul></>;
+}
+
+export const VoteNav = () => { const {path} = useApp(); return <nav className="sub-top votes" aria-label="Elections">{[["/", "President"], ["/states", "States"], ["/candidates", "Candidates"], ["/news", "News"], ["/activity", "Live trades"], ["/leaders", "Leaders"]].map(([to, t]) => <Link key={to} to={to!} className={path === to && !location.search ? "on" : ""}>{t}</Link>)}</nav>; };
+/** The home page while the site is about the elections only. */
+export function ElectionHome() {
+  const {events, news, mode, me, ask, config} = useApp(), p = president(events, mode);
+  const more = events.filter((e) => !e.state && e !== p && isOpen(e) && shown(e, mode)).sort((a, b) => +b.featured - +a.featured || view(b, mode).volume - view(a, mode).volume), done = events.filter((e) => !e.state && e !== p && !isOpen(e) && shown(e, mode)).slice(0, 6);
+  return <><h1 className="hide">Nigeria's 2027 elections on Credivote Market</h1><VoteNav /><Deck />
+    {!me && <div className="note start"><p><b>Three steps.</b> Pick a candidate, choose Yes or No, and get paid if you're right. You start with {config.start.toLocaleString("en")} free points.</p><span className="chips"><button className="go-in" onClick={() => ask("wallet")}>Connect wallet</button><Link to="/docs/start" className="btn line">How it works</Link></span></div>}
+    <Panels />
+    {more.length > 0 && <section><header className="h"><h2>More election questions</h2></header><div className="cards">{more.map((e) => <Card key={e.id} e={e} />)}</div></section>}
+    {done.length > 0 && <section><header className="h"><h2>Closed</h2></header><div className="cards">{done.map((e) => <Card key={e.id} e={e} />)}</div></section>}
+    <StatsBar />
+    {news.length > 0 && <section><header className="h"><h2>Election news</h2><Link to="/news">See all</Link></header><News lead list={news.slice(0, 5)} /></section>}
+    <p className="mute gap">This is a prediction market, not a real vote. Nothing here counts at INEC. To choose the president, vote at your polling unit.</p></>;
 }

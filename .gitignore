@@ -6,3 +6,6 @@ dist
 contracts/artifacts
 contracts/cache
 contracts/typechain-types
+# Our contract's source is not published
+contracts/verify.json
+contracts/contracts/CredivoteMarket.sol

@@ -271,6 +271,42 @@ describe("CredivoteMarket", () => {
     await expect(s.sendFees()).to.changeTokenBalance(x.usdc, x.treasury, await x.m.feesReady());
   });
 
+  it("one question can be paused alone; its holders can still sell", async () => {
+    const x = await loadFixture(setup);
+    await x.m.create([{ref: REF, closeTime: x.close, feeRate: 400, seed: U(100), start: 5000}]);
+    await x.m.connect(x.ann).buy(0, true, U(10), 0, FAR);
+    await expect(x.m.connect(x.ann).setMarketPaused([0], true)).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    await expect(x.m.setMarketPaused([2], true)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await x.m.setMarketPaused([0], true);
+    await expect(x.m.connect(x.ann).buy(0, true, U(10), 0, FAR)).to.be.revertedWithCustomError(x.m, "IsPaused");
+    await x.m.connect(x.ann).buy(1, true, U(10), 0, FAR);
+    await x.sell(x.ann, 0, true, U(5));
+    await x.m.setMarketPaused([0], false);
+    await x.m.connect(x.ann).buy(0, true, U(10), 0, FAR);
+  });
+
+  it("rescue: only what was sent by mistake, never anyone's money", async () => {
+    const x = await loadFixture(setup), at = await x.usdc.getAddress(), all = () => x.usdc.balanceOf(x.m);
+    const none = async () => { expect(await x.m.spare()).to.equal(0); await expect(x.m.rescue(at, x.owner, 1)).to.be.revertedWithCustomError(x.m, "NotAllowed"); };
+    await x.m.connect(x.ann).buy(0, true, U(1000), 0, FAR); await none();                      // fees
+    await x.sell(x.ann, 0, true, U(100)); await none();
+    await decided(x, 1); await x.m.connect(x.ben).object(0); await none();                      // a deposit
+    await x.m.connect(x.a1).vote([0], [2]); await x.m.connect(x.a2).vote([0], [2]); await none(); // a refund waiting
+    await x.m.settle([0]); expect((await x.info()).seedLeft).to.be.gt(0); await none();         // a creator's pool waiting
+    await x.usdc.connect(x.ben).transfer(x.m, U(7));                                          // sent by mistake
+    expect(await x.m.spare()).to.equal(U(7));
+    await expect(x.m.connect(x.ben).rescue(at, x.ben, U(7))).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    await expect(x.m.rescue(at, x.ben, U(7) + 1n)).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    await expect(x.m.rescue(await x.vault.getAddress(), x.owner, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.m.rescue(at, x.ben, U(7))).to.changeTokenBalance(x.usdc, x.ben, U(7)); await none();
+    await x.m.connect(x.ben).takeRefund(); await none();
+    await x.m.returnSeed(0); await none();
+    await x.m.sendFees(); await none();
+    expect(await all()).to.equal(0); expect(await x.m.owed()).to.equal(0);
+    const other = await (await ethers.getContractFactory("TestUSDC")).deploy();
+    await other.mint(x.m, 5); await expect(x.m.rescue(other, x.owner, 5)).to.changeTokenBalance(other, x.owner, 5);
+  });
+
   it("needs two different approvers to be deployed", async () => {
     const x = await loadFixture(setup);
     await expect(x.M.deploy(x.usdc, x.vault, x.owner, x.treasury, [x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");

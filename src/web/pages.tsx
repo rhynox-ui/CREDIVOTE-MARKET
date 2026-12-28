@@ -2,7 +2,7 @@ import {useEffect, useRef, useState} from "react";
 import {CATEGORIES, type Act, type EventView, type Leader, type Profile} from "../shared/types.ts";
 import {ago, api, date, pct, pts, store, usd, type EventPage, type Me} from "./api.ts";
 import {Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
-import {StatsBar} from "./election.tsx";
+import {ElectionHome, StatsBar, VoteNav} from "./election.tsx";
 import {Deck} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
 import {collectUsdc, object, read, SCAN, write} from "./wallet.ts";
@@ -34,9 +34,11 @@ export function Home() {
   // On the first view the random ones get their own section, so they are not listed twice.
   const random = plain ? list.filter((e) => e.category === "Random") : [], main = plain && random.length < list.length ? list.filter((e) => e.category !== "Random") : list, extra = main === list ? [] : random;
   const pick = (k: Tab, c: string) => { setTab(k); setCat(c); setTopic(""); setDone(false); scrollTo(0, 0); };
+  const only = config.focus !== "all";
+  if (only && cat !== "Saved") return <ElectionHome />;
   return <>
     <h1 className="hide">Credivote Market</h1>
-    <nav className="sub-top" ref={row} aria-label="Lists">{TABS.map(([k, t]) => <button key={k} aria-pressed={k === tab && cat === "All"} className={k === tab && cat === "All" ? "on" : ""} onClick={() => pick(k, "All")}>{t}</button>)}<Link to="/elections">Elections</Link>{CATEGORIES.map((c) => <button key={c} aria-pressed={c === cat} className={c === cat ? "on" : ""} onClick={() => pick("top", c)}>{c}</button>)}</nav>
+    {only ? <VoteNav /> : <nav className="sub-top" ref={row} aria-label="Lists">{TABS.map(([k, t]) => <button key={k} aria-pressed={k === tab && cat === "All"} className={k === tab && cat === "All" ? "on" : ""} onClick={() => pick(k, "All")}>{t}</button>)}<Link to="/elections">Elections</Link>{CATEGORIES.map((c) => <button key={c} aria-pressed={c === cat} className={c === cat ? "on" : ""} onClick={() => pick("top", c)}>{c}</button>)}</nav>}
     {head && !word && !done && <Deck />}
     {!all.length ? <div className="note" id="markets"><b>The first questions open soon.</b><p>Set up your account now and you start with {config.start.toLocaleString("en")} free points.</p><span className="chips">{!me && <button className="go-in" onClick={() => ask("wallet")}>Connect wallet</button>}<Link to="/docs/start" className="btn line">Read how it works</Link></span></div> : <section className="market" id="markets">
       <header className="h"><h2>{done ? "Finished" : cat !== "All" ? cat : tab === "top" ? "All markets" : tab === "move" ? "Moving today" : tab === "new" ? "Newest" : "Ending soon"}</h2><button className={`tool ${tools ? "on" : ""}`} aria-label="Filter" aria-expanded={tools} onClick={() => { setTools(!tools); if (tools) { setQ(""); setDone(false); } }}><svg viewBox="0 0 24 24" width="25" height="25" aria-hidden="true"><path d="M3 8h9m6 0h3M3 16h3m6 0h9M15 5a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM9 13a3 3 0 1 0 0 6 3 3 0 0 0 0-6z" /></svg></button></header>
@@ -53,9 +55,10 @@ export function NewsPage() {
   const {events, mode} = useApp(), {d, err} = useLoad(() => api<{news: Parameters<typeof News>[0]["list"]}>("news"), [], 120_000), [cat, setCat] = useState("All"), [show, setShow] = useState(20);
   const moves = events.filter((e) => isOpen(e) && (mode === "points" || e.markets.some((m) => m.chain))).flatMap((e) => view(e, mode).ms.map((x) => ({...x, e}))).filter((x) => Math.abs(x.change) >= 0.01).sort((a, b) => Math.abs(b.change) - Math.abs(a.change));
   const one = moves.filter((x, i) => moves.findIndex((y) => y.e.id === x.e.id) === i).slice(0, 6), list = d?.news.filter((n) => cat === "All" || n.category === cat) ?? [];
-  return <><h1>News</h1><p className="sub">Nigerian headlines and crypto news, next to what people think will happen.</p>
+  const only = useApp().config.focus !== "all";
+  return <><h1>{only ? "Election news" : "News"}</h1><p className="sub">{only ? "Headlines about the 2027 elections from Nigerian publishers." : "Nigerian headlines and crypto news, next to what people think will happen."}</p>
     {one.length > 0 && <section><h2>Moving today</h2><ul className="moves">{one.map(({e, m, p, change}) => <li key={e.id}><Link to={`/q/${e.id}`}><span>{e.icon || "🗳️"} {e.title}{m.label && <small>{m.label}</small>}</span><b>{pct(p)}</b><Change v={change} /></Link></li>)}</ul></section>}
-    <section><h2>Headlines</h2><nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES.filter((c) => d?.news.some((n) => n.category === c))].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
+    <section><h2>Headlines</h2>{!only && <nav className="cats" aria-label="Subjects">{["All", ...CATEGORIES.filter((c) => d?.news.some((n) => n.category === c))].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>}
       {err ? <p className="empty">{err}</p> : !d ? <p className="empty">Loading…</p> : list.length ? <><News lead list={list.slice(0, show)} />{list.length > show && <button className="btn line wide" onClick={() => setShow(show + 20)}>Show more</button>}</> : <p className="empty">No headlines here yet. New ones come in every few minutes.</p>}</section></>;
 }
 

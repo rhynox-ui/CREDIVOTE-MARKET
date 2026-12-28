@@ -25,7 +25,7 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
   const pool = real ? {yes: BigInt(m.chain!.yes), no: BigInt(m.chain!.no), rate: m.chain!.rate} : {yes: BigInt(m.yes), no: BigInt(m.no), rate: 0};
   const f = (buying ? buy : sell)(pool, side, BigInt(amount)), get = Number(buying ? f.shares : f.amount);
   const avg = buying ? amount / get : (get + Number(f.fee)) / amount, p = real ? m.cp! : m.p, now = side ? p : 1 - p;
-  const min = Math.floor(get * 0.98), signedIn = real ? !!wallet : !!me;
+  const min = Math.floor(get * 0.98), signedIn = real ? !!wallet : !!me, halt = e.paused || config.paused, stopped = halt && buying;
   const go = () => run("Sending…", async (step) => {
     if (real) {
       store.set("cv.18", "1");
@@ -36,6 +36,7 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
     toast(buying ? "Done. Your shares are in Portfolio." : "Sold."); setText(""); after();
   });
   return <aside className="ticket">
+    {halt && <p className="warn">Buying is paused {config.paused ? "on all questions" : "on this question"} for a moment. You can still sell.</p>}
     {e.multi && <p className="who">{m.label}</p>}
     <div className="tabs">{[true, false].map((b) => <button key={String(b)} className={buying === b ? "on" : ""} onClick={() => setBuying(b)}>{b ? "Buy" : "Sell"}</button>)}</div>
     <div className="pair"><button className={`btn yes ${side ? "on" : ""}`} aria-pressed={side} onClick={() => setSide(true)}>Yes {pct(p)}</button><button className={`btn no ${side ? "" : "on"}`} aria-pressed={!side} onClick={() => setSide(false)}>No {pct(1 - p)}</button></div>
@@ -50,7 +51,7 @@ export function Trade({e, m, side, setSide, after}: {e: EventView; m: MarketView
     </>}
     {real && buying && signedIn && <label className="tick"><input type="checkbox" checked={adult} onChange={(x) => setAdult(x.target.checked)} />I am 18 or older and I understand I can lose this money.</label>}
     {!signedIn ? <button className="btn main wide" onClick={() => ask("wallet")}>{real ? "Connect wallet" : "Connect wallet to trade"}</button>
-      : <button className="btn main wide" disabled={!!busy || !get || amount > most || (config.paused && !real) || (real && buying && !adult)} onClick={go}>{busy || (amount > most ? (buying ? "Not enough" : "Not that many shares") : `${buying ? "Buy" : "Sell"} ${side ? "Yes" : "No"}`)}</button>}
+      : <button className="btn main wide" disabled={!!busy || stopped || !get || amount > most || (real && buying && !adult)} onClick={go}>{busy || (amount > most ? (buying ? "Not enough" : "Not that many shares") : `${buying ? "Buy" : "Sell"} ${side ? "Yes" : "No"}`)}</button>}
     {real && signedIn && chain.d && (amount > most && buying || chain.d.low) && <Link to="/wallet" className="btn line wide">{amount > most && buying ? "Add USDC" : "Add a little ETH for the network fee"}</Link>}
     {!signedIn && !real && <button className="btn soft wide" onClick={() => ask("join")}>Or join free with {config.start.toLocaleString("en")} points</button>}
     <p className="mute">{real ? "Real USDC on Base. Only use what you can afford to lose." : "Free points. They have no money value and can't be cashed out."}</p>
