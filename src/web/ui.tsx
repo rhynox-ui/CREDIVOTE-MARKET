@@ -1,10 +1,11 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from "react";
 import type {Config, EventView, NewsView, Stats} from "../shared/types.ts";
-import {ago, pct, pts, usd, type Me} from "./api.ts";
-import {connect, connected, say, wallets} from "./wallet.ts";
+import {ago, pct, pts, short, usd, type Me} from "./api.ts";
+import {connected, say, wallets, type Found} from "./wallet.ts";
 
 export type Mode = "points" | "usdc";
-export interface App { config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: "join" | "wallet") => void; reload: () => Promise<void>; wallet: string | null }
+export type Ask = "join" | "wallet" | "account" | "search" | "menu" | null;
+export interface App { config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: Ask) => void; signIn: (w: Found, step: (s: string) => void) => Promise<void>; signOut: () => void; saved: number[]; save: (id: number) => void; reload: () => Promise<void>; wallet: string | null }
 export const Ctx = createContext<App>(null!);
 export const useApp = () => useContext(Ctx);
 
@@ -36,15 +37,31 @@ export function Sheet({title, close, children}: {title: string; close: () => voi
   useEffect(() => { ref.current?.showModal(); }, []);
   return <dialog ref={ref} className="sheet" onClose={close} onClick={(e) => { if (e.target === ref.current) close(); }}><div><header><h2>{title}</h2><button className="x" onClick={close} aria-label="Close">×</button></header>{children}</div></dialog>;
 }
+/** Wallets that have their own browser, for a phone where no wallet is found on the page. */
+const APPS = (): [string, string][] => { const u = encodeURIComponent(location.href), here = location.host + location.pathname; return [
+  ["MetaMask", `https://metamask.app.link/dapp/${here}`], ["Base app", `https://go.cb-w.com/dapp?cb_url=${u}`], ["Trust Wallet", `https://link.trustwallet.com/open_url?coin_id=60&url=${u}`],
+  ["OKX Wallet", `https://www.okx.com/download?deeplink=${encodeURIComponent(`okx://wallet/dapp/url?dappUrl=${u}`)}`], ["Phantom", `https://phantom.app/ul/browse/${u}?ref=${encodeURIComponent(location.origin)}`]]; };
 export function WalletSheet({close}: {close: () => void}) {
-  const [busy, run] = useBusy(), list = wallets(), here = location.host + location.pathname;
+  const {signIn, me, ask, config} = useApp(), [busy, run] = useBusy(), [list, setList] = useState(wallets());
+  // Some wallets say hello a moment after the page loads.
+  useEffect(() => { const t = setInterval(() => setList(wallets()), 700); return () => clearInterval(t); }, []);
   return <Sheet title="Connect a wallet" close={close}>
-    {list.map((w) => <button key={w.name} className="btn line wide" disabled={!!busy} onClick={() => run(w.name, async () => { await connect(w); close(); })}>{busy === w.name ? "Check your wallet…" : w.name}</button>)}
-    {!list.length && <><p>Open this site inside your wallet's own browser. Tap one:</p>
-      <a className="btn line wide" href={`https://metamask.app.link/dapp/${here}`}>MetaMask</a>
-      <a className="btn line wide" href={`https://go.cb-w.com/dapp?cb_url=${encodeURIComponent(location.href)}`}>Coinbase / Base app</a>
-      <a className="btn line wide" href={`https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(location.href)}`}>Trust Wallet</a></>}
-    <p className="mute">We never ask for your recovery phrase or private key.</p>
+    <p>{me && !me.wallet ? `This keeps ${me.name} and your points safe, on any phone.` : "Your account opens on any phone with the same wallet."}</p>
+    {list.map((w) => <button key={w.name} className="btn line wide" disabled={!!busy} onClick={() => run(w.name, async (step) => { await signIn(w, step); close(); })}>{busy ? busy === w.name ? "Check your wallet…" : busy : w.name}</button>)}
+    {!list.length && <><p className="gap">Open Credivote inside your wallet app:</p><div className="apps">{APPS().map(([n, u]) => <a key={n} className="btn line" href={u}>{n}</a>)}</div></>}
+    {!me && <button className="btn soft wide" onClick={() => ask("join")}>Continue without a wallet</button>}
+    <p className="mute">You sign a free message to prove the wallet is yours. It moves nothing. We never ask for your recovery phrase or private key.{!config.real && " Trading uses free points for now."}</p>
+  </Sheet>;
+}
+export function AccountSheet({close}: {close: () => void}) {
+  const {me, signOut, ask, wallet, mode, toast} = useApp();
+  if (!me) return null;
+  const row = (to: string, t: string) => <Link to={to} className="go" onClick={close}>{t}<span aria-hidden="true">›</span></Link>;
+  return <Sheet title={me.name} close={close}>
+    <p>{pts(me.balance)} points{me.wallet && <> · <button className="copy" onClick={() => void navigator.clipboard.writeText(me.wallet!).then(() => toast("Address copied."))}>{short(me.wallet)}</button></>}{mode === "usdc" && !wallet && " · wallet not connected"}</p>
+    {!me.wallet && <button className="btn main wide" onClick={() => ask("wallet")}>Connect wallet to keep this account</button>}
+    <div className="menu">{row("/portfolio", "Portfolio")}{row(`/u/${me.id}`, "My public profile")}{me.staff && row("/staff", "Staff")}
+      <button className="go" onClick={() => { if (me.wallet || confirm("This account is only on this device. If you sign out without a wallet, it is gone for good. Sign out?")) { signOut(); close(); } }}>Sign out</button></div>
   </Sheet>;
 }
 export {connected};
@@ -69,18 +86,25 @@ export function Card({e}: {e: EventView}) {
     <Link to={to} className="card-t"><span className="ico">{e.icon || "🗳️"}</span><h3>{e.title}</h3>{!e.multi && <span className="big">{pct(first.p)}<small>chance</small></span>}</Link>
     {e.multi ? <ul>{v.top.slice(0, 3).map(({m, p}) => <li key={m.id}><span>{m.label}{m.result === 1 && " ✓"}</span><b>{pct(p)}</b>{isOpen(e) && <><Link to={`${to}?m=${m.id}&side=yes`} className="mini yes">Yes</Link><Link to={`${to}?m=${m.id}&side=no`} className="mini no">No</Link></>}</li>)}</ul>
       : e.done ? <p className="result">Result: {RESULT[first.m.result]}</p> : isOpen(e) ? <div className="pair"><Link to={`${to}?m=${first.m.id}&side=yes`} className="btn yes">Yes {pct(first.p)}</Link><Link to={`${to}?m=${first.m.id}&side=no`} className="btn no">No {pct(1 - first.p)}</Link></div> : <p className="result">Waiting for the result</p>}
-    <footer><span>{money(mode, v.volume)} traded</span><span>{e.category}</span>{!e.multi && <Change v={first.change} />}</footer>
+    <footer><span>{money(mode, v.volume)} traded</span><span>{e.category}</span>{!e.multi && <Change v={first.change} />}<Star id={e.id} /></footer>
   </article>;
 }
-export function News({list, tie = true}: {list: NewsView[]; tie?: boolean}) {
+/** The publisher's own picture, loaded from the publisher. With none, a plain tile with its name. */
+const Pic = ({n}: {n: NewsView}) => <span className="pic"><b>{n.source}</b>{n.image && <img src={n.image} alt="" loading="lazy" decoding="async" referrerPolicy="no-referrer" onError={(e) => e.currentTarget.remove()} />}</span>;
+export function News({list, tie = true, lead = false}: {list: NewsView[]; tie?: boolean; lead?: boolean}) {
   const {events, mode} = useApp();
-  return <ul className="news">{list.map((n) => {
+  return <ul className="news">{list.map((n, i) => {
     const e = events.find((x) => x.id === n.eventId), top = e && view(e, mode).top[0];
-    return <li key={n.id}><a href={n.url} target="_blank" rel="noopener noreferrer"><h3>{n.title}</h3></a>
-      <p>{n.pinned && <b>Pinned</b>}<span>{n.source}</span><span>{ago(n.at)}</span><span>{n.category}</span></p>
+    return <li key={n.id} className={lead && i === 0 && n.image ? "lead" : ""}><a href={n.url} target="_blank" rel="noopener noreferrer"><Pic n={n} /><span><h3>{n.title}</h3>
+      <small>{n.pinned && <b>Pinned</b>}<em>{n.source}</em><span>{ago(n.at)}</span><span>{n.category}</span></small></span></a>
       {tie && e && top && <Link to={`/q/${e.id}`} className="tie"><span>{e.icon || "🗳️"} {e.title}</span><b>{e.multi ? `${top.m.label} ` : ""}{pct(top.p)}</b></Link>}</li>;
   })}</ul>;
 }
+export function Star({id}: {id: number}) {
+  const {saved, save} = useApp(), on = saved.includes(id);
+  return <button className={`star ${on ? "on" : ""}`} aria-pressed={on} aria-label={on ? "Remove from saved" : "Save this question"} onClick={() => save(id)}><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 4h12v16l-6-4.500L6 20z" /></svg></button>;
+}
+export const Name = ({id, name}: {id: number; name: string}) => <Link to={`/u/${id}`} className="who-l">{name}</Link>;
 export const COLORS = ["#1b8a0c", "#6a4ce2", "#f47230", "#257de0", "#f2a600", "#ee7fac", "#00b894", "#ec4647"];
 /** Chance over time. One line per answer, four at most; the list beside it shows every number. */
 export function Chart({lines, from}: {lines: {id: number; name: string; pts: {t: number; p: number}[]; now: number; color: string}[]; from: number}) {

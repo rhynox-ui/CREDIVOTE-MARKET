@@ -7,12 +7,28 @@ import {Ownable, Ownable2Step} from "@openzeppelin/contracts/access/Ownable2Step
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 
+/// @dev The parts used of Gnosis Conditional Tokens, the contract Polymarket keeps its users' money in.
+interface IConditionalTokens {
+    function prepareCondition(address oracle, bytes32 questionId, uint256 outcomeSlotCount) external;
+    function reportPayouts(bytes32 questionId, uint256[] calldata payouts) external;
+    function splitPosition(IERC20 collateral, bytes32 parent, bytes32 conditionId, uint256[] calldata partition, uint256 amount) external;
+    function mergePositions(IERC20 collateral, bytes32 parent, bytes32 conditionId, uint256[] calldata partition, uint256 amount) external;
+    function redeemPositions(IERC20 collateral, bytes32 parent, bytes32 conditionId, uint256[] calldata indexSets) external;
+    function getOutcomeSlotCount(bytes32 conditionId) external view returns (uint256);
+    function getConditionId(address oracle, bytes32 questionId, uint256 outcomeSlotCount) external pure returns (bytes32);
+    function getCollectionId(bytes32 parent, bytes32 conditionId, uint256 indexSet) external view returns (bytes32);
+    function getPositionId(IERC20 collateral, bytes32 collectionId) external pure returns (uint256);
+    function balanceOf(address owner, uint256 id) external view returns (uint256);
+    function safeTransferFrom(address from, address to, uint256 id, uint256 value, bytes calldata data) external;
+}
+
 /// @title Credivote Market
-/// @notice Yes/No questions traded in USDC. One Yes share plus one No share is always backed by exactly 1 USDC
-/// held here, so winners can always be paid. Prices come from a pool the creator funds (constant product).
+/// @notice Yes/No questions traded in USDC. The money is kept in Gnosis Conditional Tokens (the vault), the same
+/// audited contract Polymarket uses, and the shares are its tokens, held in each person's own wallet. One Yes plus one
+/// No is always 1 USDC in the vault. This contract only runs the price pool, the results and the fees.
+///  - Nobody can take shares or their USDC from a person's wallet or the vault, this contract included.
 ///  - Only wallets the owner lists can open a question.
 ///  - Two approvers must agree on a result. Anyone may then object for 24 hours, with a deposit.
-///  - Nobody, the owner included, can withdraw users' money. The owner only collects fees.
 ///  - If no result comes within 30 days of closing, anyone can void the question and every share pays 0.50.
 contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -31,20 +47,25 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
     uint256 private constant BPS = 10_000;
 
     struct Market {
+        bytes32 conditionId; // the question in the vault
+        uint256 yesId;      // its two share tokens
+        uint256 noId;
         bytes32 ref;        // keccak256 of the question and its rules, as shown on the site
         address creator;
         uint64 closeTime;
         uint16 feeRate;     // basis points in: fee = shares x rate x price x (1 - price)
         uint8 proposed;     // result the approvers agreed on
         uint8 round;        // 0, or 1 after an objection
-        bool seedTaken;
+        uint8 first;        // result before an objection
+        bool settled;       // result written to the vault and the pool cashed in
         uint64 readyAt;     // when the result becomes final
         address objector;
         uint128 yes;        // pool reserves
         uint128 no;
-        uint128 sets;       // USDC held for this question = Yes shares = No shares
+        uint128 sets;       // USDC that came into the vault through this contract and has not left through it
         uint128 volume;
         uint128 fees;
+        uint128 seedLeft;   // the pool's payout, waiting for the creator
     }
 
     struct NewMarket {
@@ -56,6 +77,7 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
     }
 
     IERC20 public immutable usdc;
+    IConditionalTokens public immutable vault;
     address public treasury;
     bool public paused;          // stops new questions and buying; selling and claiming always work
     uint128 public marketCap;    // most USDC one question may hold
@@ -65,8 +87,7 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
     Market[] private _markets;
     mapping(address => bool) public isCreator;
     mapping(address => uint64) public approverFrom; // 0 = not an approver
-    mapping(uint256 => mapping(address => uint128[2])) private _shares;
-    mapping(uint256 => mapping(uint8 => mapping(uint8 => uint256))) public votes; // id, round, result
+    address[] private _approvers;
     mapping(uint256 => mapping(uint8 => mapping(address => uint8))) public voteOf; // id, round, approver
 
     event Created(uint256 indexed id, bytes32 indexed ref, address indexed creator, uint64 closeTime, uint16 feeRate, uint128 seed, uint16 start);
@@ -78,6 +99,7 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
     event ObjectionSettled(uint256 indexed id, address indexed by, bool returned);
     event Voided(uint256 indexed id);
     event Claimed(uint256 indexed id, address indexed user, uint256 amount);
+    event Settled(uint256 indexed id, uint8 result);
     event SeedReturned(uint256 indexed id, address indexed creator, uint256 amount);
     event CreatorSet(address indexed account, bool allowed);
     event ApproverSet(address indexed account, uint64 activeFrom);
@@ -98,9 +120,10 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
     error Nothing();
     error AlreadyDecided();
 
-    constructor(IERC20 usdc_, address owner_, address treasury_, address[] memory approvers, uint128 marketCap_, uint128 objectionDeposit_) Ownable(owner_) {
-        if (address(usdc_).code.length == 0 || treasury_ == address(0) || approvers.length < APPROVALS) revert BadInput();
+    constructor(IERC20 usdc_, IConditionalTokens vault_, address owner_, address treasury_, address[] memory approvers, uint128 marketCap_, uint128 objectionDeposit_) Ownable(owner_) {
+        if (address(usdc_).code.length == 0 || address(vault_).code.length == 0 || treasury_ == address(0) || approvers.length < APPROVALS || approvers.length > 20) revert BadInput();
         usdc = usdc_;
+        vault = vault_;
         treasury = treasury_;
         marketCap = marketCap_;
         objectionDeposit = objectionDeposit_;
@@ -108,6 +131,7 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
             address a = approvers[i];
             if (a == address(0) || approverFrom[a] != 0) revert BadInput();
             approverFrom[a] = uint64(block.timestamp);
+            _approvers.push(a);
             emit ApproverSet(a, uint64(block.timestamp));
         }
         isCreator[owner_] = true;
@@ -125,9 +149,14 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         firstId = _markets.length;
         uint256 total;
         for (uint256 i; i < list.length; ++i) {
+            if (list[i].seed > marketCap) revert OverCap();
+            total += list[i].seed;
+        }
+        usdc.safeTransferFrom(msg.sender, address(this), total);
+        usdc.forceApprove(address(vault), total);
+        for (uint256 i; i < list.length; ++i) {
             NewMarket calldata m = list[i];
             if (m.closeTime <= block.timestamp || m.feeRate > MAX_FEE_RATE || m.seed < MIN_SEED || m.ref == 0 || m.start < 100 || m.start > 9900) revert BadInput();
-            if (m.seed > marketCap) revert OverCap();
             Market storage s = _markets.push();
             s.ref = m.ref;
             s.creator = msg.sender;
@@ -137,12 +166,21 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
             bool low = m.start <= 5000;
             uint256 small = low ? Math.mulDiv(m.seed, m.start, BPS - m.start) : Math.mulDiv(m.seed, BPS - m.start, m.start);
             (s.yes, s.no) = low ? (m.seed, uint128(small)) : (uint128(small), m.seed);
-            if (small < m.seed) _shares[firstId + i][msg.sender][low ? 1 : 0] = uint128(m.seed - small);
             s.sets = m.seed;
-            total += m.seed;
+            _prepare(s, firstId + i);
+            vault.splitPosition(usdc, 0, s.conditionId, _both(), m.seed);
+            if (small < m.seed) vault.safeTransferFrom(address(this), msg.sender, low ? s.noId : s.yesId, m.seed - small, "");
             emit Created(firstId + i, m.ref, msg.sender, m.closeTime, m.feeRate, m.seed, m.start);
         }
-        usdc.safeTransferFrom(msg.sender, address(this), total);
+    }
+
+    function _prepare(Market storage s, uint256 id) private {
+        bytes32 c = vault.getConditionId(address(this), bytes32(id), 2);
+        // Anyone may prepare it before us. It is then exactly the same condition, so it can't be used to block a question.
+        if (vault.getOutcomeSlotCount(c) == 0) vault.prepareCondition(address(this), bytes32(id), 2);
+        s.conditionId = c;
+        s.yesId = vault.getPositionId(usdc, vault.getCollectionId(0, c, 1));
+        s.noId = vault.getPositionId(usdc, vault.getCollectionId(0, c, 2));
     }
 
     /// @notice Stops trading now, for a question decided before its closing time. It can never be reopened or extended.
@@ -158,7 +196,7 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
 
     // ---------------------------------------------------------------- trading
 
-    /// @notice Spends exactly `amount` USDC, fee included.
+    /// @notice Spends exactly `amount` USDC, fee included. The shares go straight to the caller's wallet.
     function buy(uint256 id, bool yes, uint256 amount, uint256 minShares, uint256 deadline) external nonReentrant returns (uint256 shares) {
         if (paused) revert IsPaused();
         Market storage m = _open(id, deadline);
@@ -175,22 +213,31 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
             m.yes = _u128(m.yes + net);
         }
         m.sets = _u128(m.sets + net);
-        _shares[id][msg.sender][yes ? 0 : 1] += _u128(shares);
         _count(m, amount, fee);
-        usdc.safeTransferFrom(msg.sender, address(this), amount);
         emit Trade(id, msg.sender, yes, true, amount, shares, fee, m.yes, m.no);
+        usdc.safeTransferFrom(msg.sender, address(this), amount);
+        usdc.forceApprove(address(vault), net);
+        vault.splitPosition(usdc, 0, m.conditionId, _both(), net);
+        vault.safeTransferFrom(address(this), msg.sender, yes ? m.yesId : m.noId, shares, "");
     }
 
-    /// @notice Sells shares back to the pool. Works while buying is paused.
-    function sell(uint256 id, bool yes, uint256 shares, uint256 minAmount, uint256 deadline) external nonReentrant returns (uint256 amount) {
+    /// @notice Selling: the holder sends shares here with `data` = abi.encode(id, minAmount, deadline), in one transaction
+    /// and without giving this contract any permission over their wallet. Works while buying is paused.
+    /// If anything is wrong the whole transfer is undone and the shares stay where they were.
+    function onERC1155Received(address, address from, uint256 token, uint256 shares, bytes calldata data) external nonReentrant returns (bytes4) {
+        if (msg.sender != address(vault) || data.length != 96) revert NotAllowed();
+        (uint256 id, uint256 minAmount, uint256 deadline) = abi.decode(data, (uint256, uint256, uint256));
+        _sell(id, from, token, shares, minAmount, deadline);
+        return this.onERC1155Received.selector;
+    }
+
+    function _sell(uint256 id, address user, uint256 token, uint256 shares, uint256 minAmount, uint256 deadline) private {
         Market storage m = _open(id, deadline);
-        uint8 side = yes ? 0 : 1;
-        if (shares > _shares[id][msg.sender][side]) revert Nothing();
-        uint256 fee;
-        (amount, fee) = _quoteSell(m, yes, shares);
+        bool yes = token == m.yesId;
+        if (!yes && token != m.noId) revert BadInput();
+        (uint256 amount, uint256 fee) = _quoteSell(m, yes, shares);
         if (amount == 0 || amount < minAmount) revert Slippage();
         uint256 gross = amount + fee;
-        _shares[id][msg.sender][side] -= _u128(shares);
         if (yes) {
             m.yes = _u128(m.yes + shares - gross);
             m.no = _u128(m.no - gross);
@@ -198,10 +245,12 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
             m.no = _u128(m.no + shares - gross);
             m.yes = _u128(m.yes - gross);
         }
-        m.sets = _u128(m.sets - gross);
+        // Shares can also be made in the vault directly, so more may leave through here than came in.
+        m.sets = gross < m.sets ? _u128(m.sets - gross) : 0;
         _count(m, gross, fee);
-        usdc.safeTransfer(msg.sender, amount);
-        emit Trade(id, msg.sender, yes, false, amount, shares, fee, m.yes, m.no);
+        emit Trade(id, user, yes, false, amount, shares, fee, m.yes, m.no);
+        vault.mergePositions(usdc, 0, m.conditionId, _both(), gross);
+        usdc.safeTransfer(user, amount);
     }
 
     function quoteBuy(uint256 id, bool yes, uint256 amount) external view returns (uint256 shares, uint256 fee) {
@@ -228,20 +277,20 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         if (block.timestamp < m.closeTime) revert NotClosed();
         if (m.proposed != NONE) revert AlreadyDecided();
         uint8 round = m.round;
-        uint8 old = voteOf[id][round][msg.sender];
-        if (old != NONE) --votes[id][round][old];
         voteOf[id][round][msg.sender] = result;
-        uint256 agreed = ++votes[id][round][result];
         emit Voted(id, msg.sender, result, round);
+        // Counted fresh, so the vote of someone who has since been removed is worth nothing.
+        uint256 agreed;
+        for (uint256 i; i < _approvers.length; ++i) {
+            address a = _approvers[i];
+            if (voteOf[id][round][a] == result && block.timestamp >= approverFrom[a]) ++agreed;
+        }
         if (agreed < APPROVALS) return;
         m.proposed = result;
         m.readyAt = round == 0 ? uint64(block.timestamp + OBJECTION_TIME) : uint64(block.timestamp);
         emit Proposed(id, result, m.readyAt);
-        if (round == 1) {
-            // The objector was right if the second look gives another answer than the first.
-            bool changed = votes[id][0][result] < APPROVALS;
-            _settleObjection(id, m, changed);
-        }
+        // The objector was right if the second look gives another answer than the first.
+        if (round == 1) _settleObjection(id, m, result != m.first);
     }
 
     /// @notice Anyone may object once within 24 hours. The approvers then decide again, and that answer is final.
@@ -252,6 +301,7 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         if (block.timestamp >= m.readyAt) revert Expired();
         uint256 deposit = objectionDeposit;
         m.round = 1;
+        m.first = m.proposed;
         m.proposed = NONE;
         m.readyAt = 0;
         m.objector = msg.sender;
@@ -299,32 +349,71 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         return m.proposed != NONE && block.timestamp >= m.readyAt ? m.proposed : NONE;
     }
 
-    /// @notice Pays the caller for all their shares in the listed questions.
-    function claim(uint256[] calldata ids) external nonReentrant returns (uint256 total) {
+    /// @notice Writes the final result to the vault. After this every holder can also collect from the vault itself
+    /// (redeemPositions), with no help from this contract. Anyone may call it.
+    function settle(uint256[] calldata ids) external nonReentrant {
+        for (uint256 i; i < ids.length; ++i) _settle(ids[i]);
+    }
+
+    /// @notice Collecting: the holder sends their shares here with `data` = abi.encode(ids), one question per token, and is
+    /// paid in the same transaction. Shares made by this contract come in through here too, with no data.
+    function onERC1155BatchReceived(address operator, address from, uint256[] calldata tokens, uint256[] calldata, bytes calldata data) external returns (bytes4) {
+        if (msg.sender != address(vault)) revert NotAllowed();
+        if (operator != address(this)) _collect(from, tokens, data);
+        return this.onERC1155BatchReceived.selector;
+    }
+
+    function _collect(address user, uint256[] calldata tokens, bytes calldata data) private nonReentrant {
+        if (data.length < 64) revert NotAllowed();
+        uint256[] memory ids = abi.decode(data, (uint256[]));
+        if (ids.length != tokens.length) revert BadInput();
+        uint256 total;
         for (uint256 i; i < ids.length; ++i) {
             uint256 id = ids[i];
-            uint128[2] storage s = _shares[id][msg.sender];
-            uint256 amount = _worth(finalResult(id), s[0], s[1]);
-            s[0] = 0;
-            s[1] = 0;
-            if (amount == 0) continue;
-            _markets[id].sets -= _u128(amount);
+            // A share sent with the wrong question would be lost, so the whole transfer is refused.
+            if (tokens[i] != _markets[id].yesId && tokens[i] != _markets[id].noId) revert BadInput();
+            uint256 amount = _settle(id);
             total += amount;
-            emit Claimed(id, msg.sender, amount);
+            emit Claimed(id, user, amount);
         }
         if (total == 0) revert Nothing();
-        usdc.safeTransfer(msg.sender, total);
+        usdc.safeTransfer(user, total);
+    }
+
+    /// @dev Cashes in every share of the question this contract holds. What is above the pool's own part belongs to
+    /// the person who just sent shares in.
+    function _settle(uint256 id) private returns (uint256 extra) {
+        Market storage m = _markets[id];
+        uint8 result = finalResult(id);
+        if (result == NONE) revert NotFinal();
+        bool settled = m.settled;
+        if (!settled) {
+            m.settled = true;
+            uint256[] memory payouts = new uint256[](2);
+            payouts[0] = result == NO ? 0 : 1;
+            payouts[1] = result == YES ? 0 : 1;
+            vault.reportPayouts(bytes32(id), payouts);
+            emit Settled(id, result);
+        }
+        uint256 before = usdc.balanceOf(address(this));
+        vault.redeemPositions(usdc, 0, m.conditionId, _both());
+        extra = usdc.balanceOf(address(this)) - before;
+        if (!settled) {
+            uint256 pool = result == YES ? m.yes : result == NO ? m.no : uint256(m.yes / 2) + m.no / 2;
+            m.seedLeft = _u128(pool);
+            extra -= pool;
+        }
     }
 
     /// @notice Sends what is left in the pool back to the creator. Anyone may call it.
     function returnSeed(uint256 id) external nonReentrant {
         Market storage m = _markets[id];
-        if (m.seedTaken) revert Nothing();
-        uint256 amount = _worth(finalResult(id), m.yes, m.no);
-        m.seedTaken = true;
-        m.sets -= _u128(amount);
-        if (amount != 0) usdc.safeTransfer(m.creator, amount);
+        if (!m.settled) _settle(id);
+        uint256 amount = m.seedLeft;
+        if (amount == 0) revert Nothing();
+        m.seedLeft = 0;
         emit SeedReturned(id, m.creator, amount);
+        usdc.safeTransfer(m.creator, amount);
     }
 
     // ---------------------------------------------------------------- owner
@@ -340,6 +429,17 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         if (account == address(0)) revert BadInput();
         if (allowed && approverFrom[account] != 0) revert BadInput();
         uint64 from = allowed ? uint64(block.timestamp + APPROVER_DELAY) : 0;
+        if (allowed) {
+            if (_approvers.length >= 20) revert BadInput();
+            _approvers.push(account);
+        } else {
+            for (uint256 i; i < _approvers.length; ++i) {
+                if (_approvers[i] != account) continue;
+                _approvers[i] = _approvers[_approvers.length - 1];
+                _approvers.pop();
+                break;
+            }
+        }
         approverFrom[account] = from;
         emit ApproverSet(account, from);
     }
@@ -390,12 +490,28 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         }
     }
 
-    function getShares(address user, uint256[] calldata ids) external view returns (uint128[2][] memory list) {
-        list = new uint128[2][](ids.length);
-        for (uint256 i; i < ids.length; ++i) list[i] = _shares[ids[i]][user];
+    function getApprovers() external view returns (address[] memory) {
+        return _approvers;
+    }
+
+    function getShares(address user, uint256[] calldata ids) external view returns (uint256[2][] memory list) {
+        list = new uint256[2][](ids.length);
+        for (uint256 i; i < ids.length; ++i) {
+            Market storage m = _markets[ids[i]];
+            list[i] = [vault.balanceOf(user, m.yesId), vault.balanceOf(user, m.noId)];
+        }
+    }
+
+    function supportsInterface(bytes4 i) external pure returns (bool) {
+        return i == 0x01ffc9a7 || i == 0x4e2312e0; // ERC-165 and the ERC-1155 receiver
     }
 
     // ---------------------------------------------------------------- inside
+
+    function _both() private pure returns (uint256[] memory list) {
+        list = new uint256[](2);
+        (list[0], list[1]) = (1, 2);
+    }
 
     function _open(uint256 id, uint256 deadline) private view returns (Market storage m) {
         if (block.timestamp > deadline) revert Expired();
@@ -435,13 +551,6 @@ contract CredivoteMarket is Ownable2Step, ReentrancyGuard {
         uint256 gross = (b - Math.sqrt(b * b - 4 * shares * other, Math.Rounding.Ceil)) / 2;
         fee = gross == 0 ? 0 : _fee(m.feeRate, gross, shares);
         amount = gross - fee;
-    }
-
-    function _worth(uint8 result, uint256 yes, uint256 no) private pure returns (uint256) {
-        if (result == NONE) revert NotFinal();
-        if (result == YES) return yes;
-        if (result == NO) return no;
-        return (yes + no) / 2;
     }
 
     function _u128(uint256 x) private pure returns (uint128) {

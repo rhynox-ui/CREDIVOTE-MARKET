@@ -14,12 +14,19 @@ export interface EventView {
   closesAt: number; createdAt: number; multi: boolean; featured: boolean; hidden: boolean; done: boolean;
   keywords: string; state: string; markets: MarketView[];
 }
-export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null }
+export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null; image: string }
 export interface Stats { traders: number; today: number }
-export interface Config { real: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number }
-export interface Me { id: number; name: string; balance: number; dailyAt: number; positions: Position[] }
+export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number }
+export interface Me { id: number; name: string; wallet: string | null; staff: boolean; balance: number; dailyAt: number; positions: Position[] }
 export interface Position { market: number; yes: number; no: number; spent: number; got: number }
 export interface Staff { address: string; owner: boolean; creator: boolean; approver: boolean; name: string }
+export interface CommentView { id: number; userId: number; name: string; text: string; at: number; market: number | null; yes: number; no: number }
+export interface Holder { market: number; side: "yes" | "no"; userId: number; name: string; shares: number }
+export interface Act { id: number; userId: number; name: string; event: number; title: string; icon: string; market: number; label: string; yes: number; buy: number; amount: number; shares: number; at: number }
+export interface Leader { id: number; name: string; profit: number; volume: number; questions: number }
+export interface Profile { id: number; name: string; joined: number; profit: number; volume: number; questions: number; best: number; days: {day: number; profit: number}[]; open: {event: number; market: number; title: string; icon: string; label: string; yes: number; no: number; worth: number}[]; trades: Act[] }
+/** One text for everyone who signs in with a wallet. It names the site, so it is no use on another one. */
+export const loginText = (host: string, address: string, nonce: string) => `Credivote Market sign-in\n\nSite: ${host}\nWallet: ${address}\nCode: ${nonce}\n\nThis only proves the wallet is yours. It costs nothing and moves nothing.`;
 /** What the contract stores a fingerprint of, so the rules can't be changed after people have traded. */
 export const refText = (title: string, label: string, rules: string) => `${title}${label ? ` | ${label}` : ""}\n\n${rules}`;
 

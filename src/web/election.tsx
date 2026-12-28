@@ -52,7 +52,7 @@ export function StateMap() {
       {MAP.map(([n, d]) => <path key={n} d={d} className={n === pick ? "on" : ""} onClick={() => setPick(n)}><title>{n}</title></path>)}
       {MAP.map(([n, , x, y, room]) => <text key={n} x={x} y={y + 4} className={`${room < 25 ? "sm" : ""} ${n === pick ? "on" : ""}`}>{n === "FCT Abuja" ? "FCT" : n}</text>)}</svg>
     <div className="pick"><div><h3>{pick || "Select a state"}</h3>
-      {e ? <ul>{view(e, mode).top.slice(0, 3).map(({m, p}) => <li key={m.id}><span>{m.label}</span><b>{pct(p)}</b></li>)}</ul> : <p className="mute">{pick || !any ? "This question opens soon." : "Tap the map or choose from the list."}</p>}</div><div>
+      {e ? <ul>{view(e, mode).top.slice(0, 3).map(({m, p}) => <li key={m.id}><span>{m.label}</span><b>{pct(p)}</b></li>)}</ul> : <p className="mute">{!pick ? "Tap the map or choose from the list." : any ? "There is no question for this state yet." : `The question for ${pick} opens soon.`}</p>}</div><div>
       <select value={pick} onChange={(x) => setPick(x.target.value)} aria-label="State"><option value="">Select a state</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select>
       <button className="btn main" disabled={!e} onClick={() => e && go(`/q/${e.id}`)}>View market →</button></div></div></div></section>;
 }

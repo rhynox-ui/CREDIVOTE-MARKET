@@ -3,9 +3,11 @@ import "@fontsource-variable/figtree";
 import {lazy, Suspense, useCallback, useEffect, useMemo, useState} from "react";
 import {createRoot} from "react-dom/client";
 import {api, pts, store, type Home as Data, type Me} from "./api.ts";
-import {How, Home, Leaders, NewsPage, Portfolio, Question} from "./pages.tsx";
+import {ActivityPage, How, Home, Leaders, NewsPage, Portfolio, ProfilePage, Question, Terms} from "./pages.tsx";
 import {CandidatesPage, StatesPage} from "./election.tsx";
-import {connected, Ctx, Link, Logo, Sheet, useBusy, useLoad, WalletSheet, type App, type Mode} from "./ui.tsx";
+import {AccountSheet, connected, Ctx, Link, Logo, Sheet, useApp, useBusy, useLoad, WalletSheet, type App, type Ask, type Mode} from "./ui.tsx";
+import {connect, disconnect, resume, sign} from "./wallet.ts";
+import {loginText} from "../shared/types.ts";
 import {short} from "./api.ts";
 import "./style.css";
 const Staff = lazy(() => import("./staff.tsx"));
@@ -14,32 +16,64 @@ function Join({close, setMe, start}: {close: () => void; setMe: (m: Me) => void;
   const [name, setName] = useState(""), [busy, run] = useBusy();
   return <Sheet title={`${start.toLocaleString("en")} free points`} close={close}><form onSubmit={(e) => { e.preventDefault(); void run("Joining…", async () => { store.set("cv.user", (await api<{token: string}>("join", {name})).token); setMe(await api<Me>("me")); close(); }); }}>
     <label>Pick a name for the leaderboard<span className="field"><input autoFocus maxLength={20} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Sabi Trader" /></span></label>
-    <button className="btn main wide" disabled={!!busy || name.trim().length < 3}>{busy || "Start"}</button><p className="mute">No email, no wallet, no money. Points can't be cashed out.</p></form></Sheet>;
+    <button className="btn main wide" disabled={!!busy || name.trim().length < 3}>{busy || "Start"}</button><p className="mute">No email, no wallet, no money. Points can't be cashed out. The account stays on this phone until you connect a wallet. By joining you accept the <a href="/terms">terms</a>.</p></form></Sheet>;
 }
-const TITLES: Record<string, string> = {"/candidates": "Candidates", "/states": "States", "/news": "News", "/leaders": "Leaderboard", "/portfolio": "Portfolio", "/how": "How it works", "/staff": "Staff"};
+function Search({close}: {close: () => void}) {
+  const {events} = useApp(), [q, setQ] = useState(""), w = q.trim().toLowerCase();
+  const list = w ? events.filter((e) => `${e.title} ${e.category} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(w)).sort((a, b) => +a.done - +b.done).slice(0, 12) : [];
+  return <Sheet title="Search" close={close}><input type="search" autoFocus placeholder="Candidate, state, team…" aria-label="Search questions" value={q} onChange={(e) => setQ(e.target.value)} />
+    <div className="menu">{list.map((e) => <Link key={e.id} to={`/q/${e.id}`} className="go" onClick={close}><span>{e.icon || "🗳️"} {e.title}</span></Link>)}</div>{w && !list.length && <p className="mute">No question matches that.</p>}</Sheet>;
+}
+const TITLES: Record<string, string> = {"/candidates": "Candidates", "/states": "States", "/news": "News", "/leaders": "Leaderboard", "/portfolio": "Portfolio", "/how": "How it works", "/staff": "Staff", "/activity": "Activity", "/terms": "Terms and privacy"};
 
 function Root() {
   const home = useLoad(() => api<Data>("home"), [], 30_000), [me, setMe] = useState<Me | null>(null), [url, setUrl] = useState(location.pathname + location.search);
-  const [saved, setSaved] = useState<Mode>(store.get("cv.mode") === "usdc" ? "usdc" : "points"), [sheet, ask] = useState<"join" | "wallet" | null>(null), [msg, setMsg] = useState<{t: string; bad?: boolean} | null>(null), [wallet, setWallet] = useState<string | null>(connected());
+  const [saved, setSaved] = useState<Mode>(store.get("cv.mode") === "usdc" ? "usdc" : "points"), [sheet, ask] = useState<Ask>(null), [saved_, setMine] = useState<number[]>(() => { try { const x = JSON.parse(store.get("cv.saved") ?? "[]"); return Array.isArray(x) ? x.filter(Number.isInteger) : []; } catch { return []; } }), [msg, setMsg] = useState<{t: string; bad?: boolean} | null>(null), [wallet, setWallet] = useState<string | null>(connected());
   useEffect(() => { const f = () => setUrl(location.pathname + location.search), w = () => setWallet(connected()); addEventListener("popstate", f); addEventListener("cv-wallet", w); return () => { removeEventListener("popstate", f); removeEventListener("cv-wallet", w); }; }, []);
-  useEffect(() => { if (store.get("cv.user")) void api<Me>("me").then(setMe, (e: {status?: number}) => { if (e.status === 401) store.set("cv.user", null); }); }, []);
+  useEffect(() => { if (store.get("cv.user")) void api<Me>("me").then((m) => { setMe(m); const n = store.get("cv.wallet"); if (m.wallet && n) setTimeout(() => void resume(n, m.wallet!), 400); }, (e: {status?: number}) => { if (e.status === 401) store.set("cv.user", null); }); }, []);
   useEffect(() => { if (!msg) return; const t = setTimeout(() => setMsg(null), 5000); return () => clearTimeout(t); }, [msg]);
   const go = useCallback((to: string) => { history.pushState(null, "", to); setUrl(to); scrollTo(0, 0); }, []);
   const toast = useCallback((t: string, bad?: boolean) => setMsg({t, bad}), []);
-  const path = url.split("?")[0]!, q = /^\/q\/(\d+)$/.exec(path), d = home.d, mode: Mode = d?.config.real ? saved : "points";
+  const signIn = useCallback<App["signIn"]>(async (w, step) => {
+    const address = await connect(w), old = store.get("cv.user"), staffPage = location.pathname === "/staff";
+    store.set("cv.wallet", w.name);
+    // Already signed in with this wallet: connecting was all it needed.
+    if (me?.wallet === address && !(staffPage || (me.staff && !store.get("cv.staff")))) return;
+    step("Now sign the free message…");
+    const {nonce} = await api<{nonce: string}>("wallet/nonce", {}), signature = await sign(loginText(location.host, address, nonce));
+    const r = await api<{token: string; staff: string | null; me: Me}>("wallet/login", {address, nonce, signature});
+    // The wallet had its own account: the one that was only on this device is kept for later.
+    if (old && me && !me.wallet && r.me.id !== me.id) store.set("cv.guest", old);
+    store.set("cv.user", r.token); store.set("cv.staff", r.staff); setMe(r.me);
+    setMsg({t: `Welcome, ${r.me.name}.`});
+  }, [me]);
+  const signOut = useCallback(() => {
+    void api("wallet/out", {}).catch(() => {});
+    const guest = store.get("cv.guest");
+    for (const k of ["cv.staff", "cv.wallet", "cv.guest"]) store.set(k, null);
+    store.set("cv.user", guest); disconnect(); setMe(null);
+    if (guest) void api<Me>("me").then(setMe, () => store.set("cv.user", null));
+  }, []);
+  const save = useCallback((id: number) => setMine((l) => { const n = l.includes(id) ? l.filter((x) => x !== id) : [id, ...l].slice(0, 200); store.set("cv.saved", JSON.stringify(n)); return n; }), []);
+  const path = url.split("?")[0]!, q = /^\/q\/(\d+)$/.exec(path), u = /^\/u\/(\d+)$/.exec(path), d = home.d, mode: Mode = d?.config.real ? saved : "points";
   useEffect(() => { const e = q && d?.events.find((x) => x.id === Number(q[1])); document.title = `${e ? `${e.title} | ` : TITLES[path] ? `${TITLES[path]} | ` : ""}Credivote Market`; }, [path, !!d]);
-  const app = useMemo<App | null>(() => d && {...d, me, setMe, mode, setMode: (m) => { store.set("cv.mode", m); setSaved(m); }, go, path, toast, ask, reload: home.load, wallet}, [d, me, mode, path, wallet, go, toast, home.load]);
+  const app = useMemo<App | null>(() => d && {...d, me, setMe, mode, setMode: (m) => { store.set("cv.mode", m); setSaved(m); }, go, path, toast, ask, reload: home.load, wallet, signIn, signOut, saved: saved_, save}, [d, me, mode, path, wallet, go, toast, home.load, signIn, signOut, saved_, save]);
   if (!app) return <div className="boot"><img src="/logo.svg" alt="Credivote Market" width="96" height="96" /><p>{home.err || "Loading…"}</p>{home.err && <button className="btn line" onClick={home.load}>Try again</button>}</div>;
   const nav = [["/", "Home", "M4 11l8-7 8 7v9h-5v-6H9v6H4z"], ["/candidates", "Candidates", "M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zm-8 10c0-5 4-7 8-7s8 2 8 7"], ["/states", "States", "M12 21s7-6 7-11a7 7 0 0 0-14 0c0 5 7 11 7 11zm0-8.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"], ["/news", "News", "M5 5h14v14H5zM8 9h8M8 13h8M8 16h5"], ["/leaders", "Leaders", "M8 4h8v5a4 4 0 0 1-8 0zM12 13v4m-4 3h8M8 6H5c0 3 1 4 3 4m8-4h3c0 3-1 4-3 4"], ["/portfolio", "Portfolio", "M4 8h16v11H4zM9 8V5h6v3"]] as const;
   return <Ctx.Provider value={app}>
-    <header className="top"><Link to="/"><Logo /></Link><nav>{nav.map(([to, t]) => <Link key={to} to={to} className={path === to ? "on" : ""}>{t}</Link>)}<Link to="/how" className={path === "/how" ? "on" : ""}>How it works</Link></nav>
+    <header className="top"><Link to="/"><Logo /></Link><nav>{nav.map(([to, t]) => <Link key={to} to={to} className={path === to ? "on" : ""}>{t}</Link>)}<Link to="/activity" className={path === "/activity" ? "on" : ""}>Activity</Link></nav>
       <div className="acts">{app.config.real && <div className="switch" role="group" aria-label="Points or USDC">{(["points", "usdc"] as const).map((m) => <button key={m} aria-pressed={mode === m} className={mode === m ? "on" : ""} onClick={() => app.setMode(m)}>{m === "usdc" ? "USDC" : "Points"}</button>)}</div>}
-        {mode === "usdc" ? wallet ? <Link to="/portfolio" className="btn soft">{short(wallet)}</Link> : <button className="btn main" onClick={() => ask("wallet")}>Connect</button> : me ? <Link to="/portfolio" className="btn soft">{pts(me.balance)} pts</Link> : <button className="btn main" onClick={() => ask("join")}>Join free</button>}</div></header>
+        <button className="tool" aria-label="Search" onClick={() => ask("search")}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5" /></svg></button>
+        {me && <button className="btn soft" onClick={() => ask("account")}>{mode === "usdc" && wallet ? short(wallet) : `${pts(me.balance)} pts`}</button>}
+        {!me && <button className="btn line free" onClick={() => ask("join")}>Join free</button>}
+        {(!me?.wallet || (mode === "usdc" && !wallet)) && <button className="btn main" onClick={() => ask("wallet")}>Connect<span className="long">&nbsp;wallet</span></button>}
+        <button className="tool more" aria-label="Menu" onClick={() => ask("menu")}><svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg></button></div></header>
     {app.config.real && mode === "usdc" && app.config.chainId !== 8453 && <p className="band">Test network: this USDC is not real money.</p>}
-    <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/how" ? <How /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
-    <footer className="foot"><Logo /><p>Prices show what traders think. They are not a poll or an official result. Not connected to INEC or any party.</p><p>Map: <a href="https://github.com/VictorCazanave/svg-maps" target="_blank" rel="noopener noreferrer">svg-maps</a>, CC BY 4.0, simplified.</p><p><Link to="/how">How it works</Link></p></footer>
+    <main>{q ? <Question key={q[1]} id={Number(q[1])} /> : path === "/candidates" ? <CandidatesPage /> : path === "/states" ? <StatesPage /> : path === "/news" ? <NewsPage /> : path === "/leaders" ? <Leaders /> : path === "/portfolio" ? <Portfolio /> : path === "/how" ? <How /> : u ? <ProfilePage key={u[1]} id={Number(u[1])} /> : path === "/activity" ? <ActivityPage /> : path === "/terms" ? <Terms /> : path === "/staff" ? <Suspense fallback={<p className="empty">Loading…</p>}><Staff /></Suspense> : <Home />}</main>
+    <footer className="foot"><Logo /><p>Prices show what traders think. They are not a poll or an official result. Not connected to INEC or any party.</p><p>Map: <a href="https://github.com/VictorCazanave/svg-maps" target="_blank" rel="noopener noreferrer">svg-maps</a>, CC BY 4.0, simplified.</p><p className="links"><Link to="/how">How it works</Link><Link to="/activity">Activity</Link><Link to="/terms">Terms and privacy</Link></p><p>18+ only. Free points have no money value.</p></footer>
     <nav className="bottom">{nav.filter(([to]) => to !== "/candidates").map(([to, t, i]) => <Link key={to} to={to} className={path === to ? "on" : ""}><svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d={i} /></svg>{t}</Link>)}</nav>
-    {sheet === "join" && <Join close={() => ask(null)} setMe={setMe} start={app.config.start} />}{sheet === "wallet" && <WalletSheet close={() => ask(null)} />}
+    {sheet === "join" && <Join close={() => ask((x) => x === "join" ? null : x)} setMe={setMe} start={app.config.start} />}{sheet === "wallet" && <WalletSheet close={() => ask((x) => x === "wallet" ? null : x)} />}{sheet === "account" && <AccountSheet close={() => ask((x) => x === "account" ? null : x)} />}{sheet === "search" && <Search close={() => ask(null)} />}
+    {sheet === "menu" && <Sheet title="Menu" close={() => ask(null)}><div className="menu"><button className="go" onClick={() => ask("search")}>Search<span aria-hidden="true">›</span></button>{[...nav.map(([to, t]) => [to, t]), ["/activity", "Activity"], ["/how", "How it works"], ["/terms", "Terms and privacy"], ...(me?.staff ? [["/staff", "Staff"]] : [])].map(([to, t]) => <Link key={to} to={to!} className="go" onClick={() => ask(null)}>{t}<span aria-hidden="true">›</span></Link>)}</div></Sheet>}
     {msg && <p className={`toast ${msg.bad ? "bad" : ""}`} role="status">{msg.t}</p>}
   </Ctx.Provider>;
 }

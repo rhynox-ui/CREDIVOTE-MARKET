@@ -8,7 +8,7 @@ import {Bad, now, settings, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
 export type Read = (ids: number[]) => Promise<(ChainState & {ref: string})[]>;
-interface Raw { ref: string; yes: bigint; no: bigint; volume: bigint; fees: bigint; sets: bigint; closeTime: bigint; feeRate: number; proposed: number; round: number; readyAt: bigint }
+interface Raw { ref: string; yes: bigint; no: bigint; volume: bigint; fees: bigint; sets: bigint; closeTime: bigint; feeRate: number; proposed: number; round: number; readyAt: bigint; settled: boolean; seedLeft: bigint }
 
 export function reader(env: Env, s: Settings): Read {
   const chain = s.chainId === "8453" ? base : baseSepolia;
@@ -16,7 +16,7 @@ export function reader(env: Env, s: Settings): Read {
   return async (ids) => {
     const [list, results] = await c.readContract({address: s.contract as Hex, abi: artifact.abi, functionName: "getMarkets", args: [ids.map(BigInt)]}) as [Raw[], number[]];
     return list.map((m, i) => ({
-      id: ids[i]!, ref: m.ref, yes: Number(m.yes), no: Number(m.no), volume: Number(m.volume), fees: Number(m.fees), held: Number(m.sets),
+      id: ids[i]!, ref: m.ref, yes: Number(m.yes), no: Number(m.no), volume: Number(m.volume), fees: Number(m.fees), held: m.settled && !m.seedLeft ? 0 : Number(m.sets),
       closeTime: Number(m.closeTime), rate: m.feeRate, proposed: m.proposed, round: m.round, readyAt: Number(m.readyAt), result: results[i]!,
     }));
   };

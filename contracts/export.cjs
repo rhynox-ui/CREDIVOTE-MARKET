@@ -12,3 +12,6 @@ const need = new Set(Object.keys(JSON.parse(info.output.contracts["contracts/Cre
 const input = {...info.input, sources: Object.fromEntries(Object.entries(info.input.sources).filter(([k]) => need.has(k)))};
 fs.writeFileSync(path.join(__dirname, "..", "public", "verify.json"), JSON.stringify({solc: info.solcLongVersion, input}));
 console.log("bytes", (a.deployedBytecode.length - 2) / 2);
+// The vault: Gnosis Conditional Tokens, exactly as its authors built it.
+const vault = require("./vendor/ConditionalTokens.json");
+fs.writeFileSync(path.join(out, "vault.json"), JSON.stringify({abi: vault.abi.filter((x) => ["safeTransferFrom", "safeBatchTransferFrom", "redeemPositions", "payoutDenominator", "balanceOf"].includes(x.name)), bytecode: vault.bytecode}));

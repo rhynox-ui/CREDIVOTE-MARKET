@@ -6,12 +6,13 @@ import {FEEDS, readNews} from "./news.ts";
 import * as points from "./points.ts";
 import * as staff from "./staff.ts";
 
+type Req = Request & {cf?: {country?: string}};
 interface Row { id: number; title: string; category: Category; icon: string; rules: string; source: string; closes_at: number; created_at: number; multi: number; featured: number; hidden: number; done: number; keywords: string; state: string }
 interface M { id: number; event_id: number; label: string; y: number; n: number; vol: number; result: number; chain: string | null }
 
-async function config(db: D1Database): Promise<Config> {
+async function config(db: D1Database, country = ""): Promise<Config> {
   const s = await settings(db);
-  return {real: s.real === "1", paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily)};
+  return {real: s.real === "1", blocked: s.blocked.split(",").includes(country), paused: s.paused === "1", chainId: Number(s.chainId), contract: s.contract, start: Number(s.start), daily: Number(s.daily)};
 }
 
 export async function events(db: D1Database, where = "e.hidden=0", ...args: (number | string)[]): Promise<EventView[]> {
@@ -39,7 +40,7 @@ export async function events(db: D1Database, where = "e.hidden=0", ...args: (num
   });
 }
 
-const NEWS = "n.id, n.title, n.url, n.source, n.at, n.category, n.pinned, n.hidden, n.event_id eventId";
+const NEWS = "n.id, n.title, n.url, n.source, n.at, n.category, n.pinned, n.hidden, n.event_id eventId, n.image";
 const news = async (db: D1Database, where: string, limit: number, ...args: (number | string)[]) =>
   (await db.prepare(`SELECT ${NEWS} FROM news n WHERE ${where} ORDER BY n.pinned DESC, n.at DESC LIMIT ${limit}`).bind(...args).all<NewsView>()).results.map((n) => ({...n, pinned: !!n.pinned, hidden: !!n.hidden}));
 
@@ -60,29 +61,49 @@ async function history(db: D1Database, event: number, real: number, from: number
   return results;
 }
 
-async function api(req: Request, env: Env, url: URL): Promise<unknown> {
+/** Everyone asks for the home page every half minute, so one answer serves them all for five seconds. */
+let front: {db: D1Database; at: number; v: object} | null = null;
+async function home(db: D1Database) {
+  if (front?.db === db && Date.now() - front.at < 5000) return front.v;
+  // The long texts are only needed on a question's own page.
+  const v = {stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, "n.hidden=0", 12)};
+  front = {db, at: Date.now(), v};
+  return v;
+}
+
+async function api(req: Req, env: Env, url: URL): Promise<unknown> {
   const db = env.DB, path = url.pathname.slice(5), post = req.method === "POST";
   await ensureTables(db);
   const ip = req.headers.get("cf-connecting-ip") ?? "local";
   let b: Record<string, unknown> = {};
   if (post) {
+    front = null;
     if (env.LIMITER && !(await env.LIMITER.limit({key: ip})).success) throw new Bad("Slow down a little and try again.", 429);
     if (Number(req.headers.get("content-length") ?? 0) > 20_000) throw new Bad("Too long.");
     b = await req.json<Record<string, unknown>>().catch(() => ({}));
     if (!b || typeof b !== "object" || Array.isArray(b)) throw new Bad("Bad request.");
   } else if (req.method !== "GET") throw new Bad("Not found.", 404);
   const user = () => points.userId(db, req.headers.get("x-user"));
+  const me = async (id: number) => { const m = await points.me(db, id); return {...m, staff: !!m.wallet && !!await staff.role(env, m.wallet)}; };
   const who = (need?: "owner" | "creator" | "approver") => staff.staff(env, req.headers.get("x-staff"), need);
 
   switch (`${req.method} ${path}`) {
-    // The long texts are only needed on a question's own page.
-    case "GET home": return {config: await config(db), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, "n.hidden=0", 12)};
+    case "GET home": return {config: await config(db, req.cf?.country), ...await home(db)};
     case "GET news": return {news: await news(db, "n.hidden=0", 80)};
-    case "GET leaders": return {leaders: await points.leaders(db)};
-    case "GET me": return points.me(db, await user());
+    case "GET leaders": return {leaders: await points.leaders(db, url.searchParams.get("period") ?? "", url.searchParams.get("by") ?? "")};
+    case "GET activity": return {trades: await points.activity(db)};
+    // Every question the person holds or held, even when it is too old for the home page.
+    case "GET portfolio": { const id = await user(); return {events: await events(db, "e.hidden=0 AND e.id IN (SELECT m.event_id FROM markets m JOIN positions p ON p.market_id=m.id WHERE p.user_id=?)", id)}; }
+    case "GET me": return me(await user());
     case "POST join": return points.join(db, b.name, ip);
-    case "POST daily": { const id = await user(); await points.daily(db, id); return points.me(db, id); }
-    case "POST trade": { const id = await user(); const f = await points.trade(db, id, {market: Number(b.market), yes: b.yes === true, buy: b.buy === true, amount: Number(b.amount), min: Number(b.min ?? 0)}); return {...f, me: await points.me(db, id)}; }
+    case "POST daily": { const id = await user(); await points.daily(db, id); return me(id); }
+    case "POST name": { const id = await user(); await points.rename(db, id, b.name); return me(id); }
+    case "POST comment": { const id = await user(), e = Number(b.event); await points.comment(db, id, e, b.text); return {comments: await points.comments(db, e)}; }
+    case "POST comment/delete": { const id = await user(); await db.prepare("UPDATE comments SET hidden=1 WHERE id=? AND user_id=?").bind(Number(b.id), id).run(); return {ok: true}; }
+    case "POST wallet/nonce": return staff.nonce(db);
+    case "POST wallet/login": { const a = await staff.proven(env, url.host, b), {token} = await points.walletIn(db, a, req.headers.get("x-user"), ip); return {token, staff: (await staff.session(env, a))?.token ?? null, me: await me(await points.userId(db, token))}; }
+    case "POST wallet/out": await points.signOut(db, req.headers.get("x-user")); return {ok: true};
+    case "POST trade": { const id = await user(); const f = await points.trade(db, id, {market: Number(b.market), yes: b.yes === true, buy: b.buy === true, amount: Number(b.amount), min: Number(b.min ?? 0)}); return {...f, me: await me(id)}; }
 
     case "POST staff/nonce": return staff.nonce(db);
     case "POST staff/login": return staff.login(env, url.host, b);
@@ -109,6 +130,13 @@ async function api(req: Request, env: Env, url: URL): Promise<unknown> {
       ]);
       return {ok: true};
     }
+    case "POST staff/comment": {
+      const s = await who(), hide = b.hidden !== false;
+      const c = await db.prepare("SELECT u.name, c.text FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?").bind(Number(b.id)).first<{name: string; text: string}>();
+      if (!c) throw new Bad("Comment not found.", 404);
+      await db.batch([db.prepare("UPDATE comments SET hidden=? WHERE id=?").bind(+hide, Number(b.id)), staff.note(db, s, `${hide ? "Hid" : "Showed"} a comment by ${c.name}: ${c.text}`)]);
+      return {ok: true};
+    }
     case "GET staff/stats": await who("owner"); return staff.stats(db);
     case "POST staff/settings": await staff.setSettings(db, await who("owner"), b); return {ok: true};
     case "POST staff/person": await staff.setPerson(db, await who("owner"), b); return {ok: true};
@@ -119,19 +147,44 @@ async function api(req: Request, env: Env, url: URL): Promise<unknown> {
     if (!e) throw new Bad("Question not found.", 404);
     const days = {"1d": 1, "1w": 7, "1m": 30}[url.searchParams.get("range") ?? ""], from = days ? now() - days * 86400 : e.createdAt;
     const real = url.searchParams.get("real") === "1" ? 1 : 0;
-    const {results: trades} = await db.prepare("SELECT t.id, u.name, t.market_id market, t.yes, t.buy, t.amount, t.shares, t.at FROM trades t JOIN users u ON u.id=t.user_id WHERE t.market_id IN (SELECT id FROM markets WHERE event_id=?) ORDER BY t.id DESC LIMIT 20").bind(id).all();
-    return {event: e, config: await config(db), history: await history(db, id, real, from), news: await news(db, "n.hidden=0 AND n.event_id=?", 8, id), trades};
+    return {event: e, config: await config(db, req.cf?.country), history: await history(db, id, real, from), news: await news(db, "n.hidden=0 AND n.event_id=?", 8, id), trades: await points.eventTrades(db, id), holders: await points.holders(db, id), comments: await points.comments(db, id)};
   }
+  const p = !post && /^user\/(\d{1,12})$/.exec(path);
+  if (p) return points.profile(db, Number(p[1]));
   throw new Bad("Not found.", 404);
+}
+
+const html = (s: string) => s.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]!);
+/** The site's page with the question's own title, so a link sent on WhatsApp or X shows what it is about. */
+export async function preview(page: string, env: Env, url: URL) {
+  let title = "Credivote Market", about = "Nigeria's prediction market. Trade on elections, football, the naira and more.";
+  const id = Number(/^\/q\/(\d{1,12})$/.exec(url.pathname)?.[1]);
+  if (id) {
+    await ensureTables(env.DB);
+    const [e] = await events(env.DB, "e.id=? AND e.hidden=0", id);
+    if (e) {
+      const top = [...e.markets].sort((a, b) => b.p - a.p), say = (m: (typeof top)[number]) => `${m.label || "Yes"} ${Math.round(m.p * 100)}%`;
+      title = e.title;
+      about = e.done ? `Result: ${e.multi ? e.markets.find((m) => m.result === 1)?.label ?? "void" : ["", "Yes", "No", "Void"][e.markets[0]!.result]}.` : `${top.slice(0, 3).map(say).join(" · ")}. What do you think? Trade with free points on Credivote Market.`;
+    }
+  }
+  const tag = `<meta property="og:title" content="${html(title)}"><meta property="og:description" content="${html(about)}"><meta property="og:type" content="website"><meta property="og:url" content="${html(url.origin + url.pathname)}"><meta property="og:image" content="${url.origin}/share.jpg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">`;
+  return page.replace(/<title>[^<]*<\/title>/, () => `<title>${html(title)}${id && title !== "Credivote Market" ? " | Credivote Market" : ""}</title>`).replace(/<meta name="description"[^>]*>/, () => `<meta name="description" content="${html(about)}">`).replace("<!--share-->", () => tag);
 }
 
 const HEADERS = {"content-type": "application/json", "cache-control": "no-store", "x-content-type-options": "nosniff"};
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith("/api/")) return env.ASSETS.fetch(req);
+    if (!url.pathname.startsWith("/api/")) {
+      const r = await env.ASSETS.fetch(req);
+      if (!r.headers.get("content-type")?.includes("text/html") || req.method !== "GET" || r.status !== 200) return r;
+      const page = await r.text(), headers = new Headers(r.headers);
+      headers.delete("etag"); headers.delete("content-length");
+      return new Response(await preview(page, env, url).catch((e) => { console.error(e); return page; }), {headers});
+    }
     try {
-      return new Response(JSON.stringify(await api(req as unknown as Request, env, url)), {headers: HEADERS});
+      return new Response(JSON.stringify(await api(req as unknown as Req, env, url)), {headers: HEADERS});
     } catch (e) {
       if (!(e instanceof Bad)) console.error(e);
       return new Response(JSON.stringify({error: e instanceof Bad ? e.message : "Something went wrong. Try again."}), {status: e instanceof Bad ? e.status : 500, headers: HEADERS});
@@ -140,7 +193,7 @@ export default {
   async scheduled(c, env) {
     await ensureTables(env.DB);
     const minute = Math.floor(c.scheduledTime / 60_000);
-    const jobs = await Promise.allSettled([syncNow(env), readNews(env.DB, minute)]);
+    const jobs = await Promise.allSettled([syncNow(env), readNews(env.DB, minute), points.saveDay(env.DB)]);
     for (const j of jobs) if (j.status === "rejected") console.error(String(j.reason));
   },
 } satisfies ExportedHandler<Env>;

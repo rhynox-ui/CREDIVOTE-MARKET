@@ -1,11 +1,11 @@
 // The private side: who may create questions, who approves results, and the dev page.
-import {getAddress, isAddress, verifyMessage, type Hex} from "viem";
-import {CANDIDATES, CATEGORIES, NO, STATES, stateQuestion, VOID, VOTING, YES, type Category, type Staff} from "../shared/types.ts";
+import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
+import {base} from "viem/chains";
+import {CANDIDATES, CATEGORIES, loginText, NO, STATES, stateQuestion, VOID, VOTING, YES, type Category, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
 const owners = (env: Env) => (env.OWNER_WALLET ?? "").split(/[\s,]+/).filter((a) => isAddress(a, {strict: false})).map((a) => getAddress(a));
-export const loginText = (host: string, address: string, nonce: string) => `Credivote Market staff sign-in\n\nSite: ${host}\nWallet: ${address}\nCode: ${nonce}\n\nThis only proves the wallet is yours. It costs nothing and moves nothing.`;
 
 export async function nonce(db: D1Database) {
   const n = random(), t = now();
@@ -13,21 +13,33 @@ export async function nonce(db: D1Database) {
   return {nonce: n};
 }
 
-export async function login(env: Env, host: string, b: {address?: string; nonce?: string; signature?: string}) {
+/** Who signed, or an error. A code works once. */
+export async function proven(env: Env, host: string, b: {address?: string; nonce?: string; signature?: string}) {
   const address = isAddress(b.address ?? "", {strict: false}) ? getAddress(b.address!) : null;
-  if (!address || typeof b.nonce !== "string" || typeof b.signature !== "string") throw new Bad("Sign-in failed. Try again.");
+  if (!address || typeof b.nonce !== "string" || typeof b.signature !== "string" || !/^0x[0-9a-f]+$/i.test(b.signature)) throw new Bad("Sign-in failed. Try again.");
   const used = await env.DB.prepare("DELETE FROM nonces WHERE nonce=? AND ends>?").bind(b.nonce, now()).run();
   if (!used.meta.changes) throw new Bad("That sign-in ran out of time. Try again.");
-  const good = await verifyMessage({address, message: loginText(host, address, b.nonce), signature: b.signature as Hex}).catch(() => false);
+  const m = {address, message: loginText(host, address, b.nonce), signature: b.signature as Hex};
+  // An ordinary wallet's signature is 65 bytes. Longer ones come from smart wallets (the Base app), which are checked on Base.
+  const good = b.signature.length === 132 ? await verifyMessage(m).catch(() => false)
+    : await createPublicClient({chain: base, transport: http(undefined, {timeout: 8000, retryCount: 1})}).verifyMessage(m).catch(() => false);
   if (!good) throw new Bad("The signature doesn't match this wallet.", 403);
+  return address;
+}
+export async function session(env: Env, address: string) {
   const who = await role(env, address);
-  if (!who) throw new Bad("This wallet is not on the staff list.", 403);
+  if (!who) return null;
   const token = random();
-  await env.DB.prepare("INSERT INTO sessions VALUES(?,?,?)").bind(await sha(token), address, now() + 12 * 3600).run();
+  await env.DB.prepare("INSERT INTO sessions VALUES(?,?,?)").bind(await sha(token), address, now() + 7 * 86400).run();
   return {token, staff: who};
 }
+export async function login(env: Env, host: string, b: {address?: string; nonce?: string; signature?: string}) {
+  const s = await session(env, await proven(env, host, b));
+  if (!s) throw new Bad("This wallet is not on the staff list.", 403);
+  return s;
+}
 
-async function role(env: Env, address: string): Promise<Staff | null> {
+export async function role(env: Env, address: string): Promise<Staff | null> {
   if (owners(env).includes(address as Hex)) return {address, name: "Owner", owner: true, creator: true, approver: true};
   const r = await env.DB.prepare("SELECT name, creator, approver FROM staff WHERE address=?").bind(address).first<{name: string; creator: number; approver: number}>();
   return r && (r.creator || r.approver) ? {address, name: r.name, owner: false, creator: !!r.creator, approver: !!r.approver} : null;
@@ -127,7 +139,7 @@ export async function vote(db: D1Database, who: Staff, id: number, answer: strin
 const RULE: Partial<Record<keyof Settings, (v: string) => boolean>> = {
   real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453" || v === "84532",
   contract: (v) => v === "" || isAddress(v, {strict: false}), approvals: (v) => /^[1-5]$/.test(v),
-  start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, seed: (v) => +v >= 10 && +v <= 1e7,
+  start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
 };
 export async function setSettings(db: D1Database, who: Staff, b: Record<string, unknown>) {
   const entries = Object.entries(b).map(([k, v]) => [k, String(v).trim()] as [keyof Settings, string]);

@@ -2,14 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {keccak256, toBytes} from "viem";
 import {generatePrivateKey, privateKeyToAccount} from "viem/accounts";
-import worker from "../src/worker/index.ts";
+import worker, {preview} from "../src/worker/index.ts";
 import {link, sync, type Read} from "../src/worker/chain.ts";
 import {MAP} from "../src/web/map.ts";
 import {ensureTables, now, type Env} from "../src/worker/db.ts";
-import {classify, match, parseFeed, readNews} from "../src/worker/news.ts";
-import {settle, dayStart} from "../src/worker/points.ts";
-import {loginText} from "../src/worker/staff.ts";
-import {CANDIDATES, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
+import {classify, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
+import {settle, dayStart, saveDay} from "../src/worker/points.ts";
+import {CANDIDATES, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
 
 const RULES = "Yes if INEC officially declares it. Later court cases don't change the result.";
@@ -147,8 +146,8 @@ test("daily points once a day, names are unique, and one connection can't make m
   x.setIp(99);
   assert.match((await x.call("join", {name: "ada"})).error, /taken/);
   assert.equal((await x.call("join", {name: "<b>x</b>"})).status, 400);
-  for (let i = 0; i < 5; i++) assert.equal((await x.call("join", {name: `Many ${i}`})).status, 200);
-  assert.equal((await x.call("join", {name: "Many 6"})).status, 429);
+  for (let i = 0; i < 30; i++) assert.equal((await x.call("join", {name: `Many ${i}`})).status, 200);
+  assert.equal((await x.call("join", {name: "Many 31"})).status, 429);
 });
 
 test("hidden questions can't be seen or traded", async () => {
@@ -214,7 +213,7 @@ test("news: only the publisher's links, only our subjects, tied to the right que
   assert.equal((await x.call("news")).news.length, 1);
   await assert.rejects(readNews(x.db, 0, (async () => new Response("", {status: 503})) as unknown as typeof fetch));
   const {feeds} = await x.call("staff/desk", null, x.boss);
-  assert.deepEqual([feeds[0].v, feeds[5].v, feeds[1].v], ["not answering", "working", ""]);
+  assert.deepEqual([feeds[0].v, feeds[5].v, feeds[1].v], ["not answering (503)", "working", ""]);
 });
 test("news words match whole words only", () => {
   assert.equal(classify("Capcom releases a game"), null);
@@ -247,3 +246,125 @@ test("state questions: one for every state, once, and an older database gets the
 });
 
 test("the map has the same states as the questions", () => assert.deepEqual(MAP.map((s) => s[0]), STATES));
+
+const walletIn = async (x: Awaited<ReturnType<typeof app>>, acc: ReturnType<typeof privateKeyToAccount>, headers = {}) => {
+  const {nonce} = await x.call("wallet/nonce", {});
+  return x.call("wallet/login", {address: acc.address, nonce, signature: await acc.signMessage({message: loginText("x.test", acc.address, nonce)})}, headers);
+};
+test("wallet sign-in: opens an account, finds it again on another phone, and keeps a guest's points", async () => {
+  const x = await app(), acc = privateKeyToAccount(generatePrivateKey());
+  const a = await walletIn(x, acc);
+  assert.equal(a.me.balance, 1000e6); assert.equal(a.me.wallet, acc.address); assert.equal(a.staff, null); assert.equal(a.me.staff, false);
+  const again = await walletIn(x, acc);
+  assert.equal(again.me.id, a.me.id); assert.notEqual(again.token, a.token);
+  await x.call("daily", {}, {"x-user": a.token});
+  assert.equal((await x.call("me", null, {"x-user": again.token})).balance, 1100e6);
+  // Signing out ends that device only.
+  await x.call("wallet/out", {}, {"x-user": again.token});
+  assert.equal((await x.call("me", null, {"x-user": again.token})).status, 401);
+  assert.equal((await x.call("me", null, {"x-user": a.token})).status, 200);
+  // A guest who connects keeps name and points, and the wallet opens that account elsewhere.
+  const ada = await x.join("Ada"), w = privateKeyToAccount(generatePrivateKey());
+  await x.call("daily", {}, ada);
+  assert.equal((await walletIn(x, w, ada)).me.name, "Ada");
+  const phone2 = await walletIn(x, w);
+  assert.deepEqual([phone2.me.name, phone2.me.balance], ["Ada", 1100e6]);
+  // A second wallet can't take over an account that already has one.
+  const thief = await walletIn(x, privateKeyToAccount(generatePrivateKey()), ada);
+  assert.notEqual(thief.me.name, "Ada");
+});
+test("wallet sign-in: someone else's signature, a used code and another site are refused", async () => {
+  const x = await app(), acc = privateKeyToAccount(generatePrivateKey()), other = privateKeyToAccount(generatePrivateKey());
+  const {nonce} = await x.call("wallet/nonce", {}), good = await acc.signMessage({message: loginText("x.test", acc.address, nonce)});
+  assert.equal((await x.call("wallet/login", {address: other.address, nonce, signature: good})).status, 403);
+  assert.equal((await x.call("wallet/login", {address: acc.address, nonce, signature: good})).status, 400);
+  const n2 = (await x.call("wallet/nonce", {})).nonce;
+  assert.equal((await x.call("wallet/login", {address: acc.address, nonce: n2, signature: await acc.signMessage({message: loginText("evil.test", acc.address, n2)})})).status, 403);
+});
+test("the owner's wallet opens the staff side in the same sign-in", async () => {
+  const x = await app(), r = await walletIn(x, x.owner);
+  assert.equal(r.me.staff, true);
+  assert.equal((await x.call("staff/desk", null, {"x-staff": r.staff})).status, 200);
+});
+test("names can be changed, but not to one that is taken or pretends to be us", async () => {
+  const x = await app(), ada = await x.join("Ada"); await x.join("Ben");
+  assert.equal((await x.call("name", {name: "Ada Two"}, ada)).name, "Ada Two");
+  for (const name of ["ben", "Credivote Help", "INEC", "Admin1", "<i>a</i>"]) assert.equal((await x.call("name", {name}, ada)).status, 400, name);
+});
+test("comments: need an account, no links or addresses, not too fast, and can be removed", async () => {
+  const x = await app(), {id} = await x.open(), ada = await x.join("Ada"), ben = await x.join("Ben");
+  await x.call("trade", {market: 1, yes: true, buy: true, amount: 50e6}, ada);
+  assert.equal((await x.call("comment", {event: id, text: "Hi"})).status, 401);
+  for (const text of ["", "x".repeat(501), "see https://a.b", "join t.me/x", "go to free-usdc.xyz now", `send to 0x${"a".repeat(40)}`]) assert.equal((await x.call("comment", {event: id, text}, ada)).status, 400, text);
+  const r = await x.call("comment", {event: id, text: "Rain is sure. No be lie, I dey watch the sky!"}, ada);
+  assert.equal(r.comments[0].name, "Ada"); assert.ok(r.comments[0].yes > 0);
+  assert.equal((await x.call("comment", {event: id, text: "Again"}, ada)).status, 429);
+  const cid = r.comments[0].id;
+  await x.call("comment/delete", {id: cid}, ben);
+  assert.equal((await x.call(`event/${id}`)).comments.length, 1);
+  assert.equal((await x.call("staff/comment", {id: cid}, ada)).status, 401);
+  await x.call("staff/comment", {id: cid}, x.boss);
+  assert.equal((await x.call(`event/${id}`)).comments.length, 0);
+});
+test("top holders, activity, profile and the weekly table", async () => {
+  const x = await app(), {id} = await x.open(), hid = await x.open({title: "A question that gets hidden"});
+  const ada = await x.join("Ada"), ben = await x.join("Ben");
+  await x.call("trade", {market: 1, yes: true, buy: true, amount: 100e6}, ada);
+  await x.call("trade", {market: 1, yes: false, buy: true, amount: 40e6}, ben);
+  await x.call("trade", {market: 2, yes: false, buy: true, amount: 40e6}, ben);
+  await x.call("staff/edit", {id: hid.id, hidden: true}, x.boss);
+  const e = await x.call(`event/${id}`);
+  assert.deepEqual(e.holders.map((h: any) => [h.name, h.side]), [["Ada", "yes"], ["Ben", "no"]]);
+  assert.equal((await x.call("activity")).trades.length, 2);
+  const benId = e.holders[1].userId, p = await x.call(`user/${benId}`);
+  assert.deepEqual([p.name, p.volume, p.open.length, p.trades.length], ["Ben", 80e6, 1, 1]);
+  assert.equal(p.token, undefined); assert.equal(p.wallet, undefined); assert.equal(p.ip, undefined);
+  assert.equal((await x.call("user/999")).status, 404);
+  assert.equal((await x.call("portfolio", null, ben)).events.length, 1);
+  // Profit from before the week doesn't count in the week.
+  await saveDay(x.db, now() - 7 * 86400); await saveDay(x.db, now() - 7 * 86400);
+  const all = (await x.call("leaders")).leaders, week = (await x.call("leaders?period=week")).leaders;
+  assert.notEqual(all[0].profit, 0);
+  assert.ok(week.every((l: any) => l.profit === 0 && l.volume > 0));
+  assert.equal((await x.call("leaders?by=volume")).leaders[0].name, "Ada");
+  assert.equal(p.days.length, 0); assert.equal((await x.call(`user/${benId}`)).days.length, 1);
+});
+test("USDC is not offered in blocked countries", async () => {
+  const x = await app(), ask = async (country: string) => (await (await worker.fetch(Object.assign(new Request("https://x.test/api/home"), {cf: {country}}) as never, x.env)).json() as any).config.blocked;
+  assert.equal(await ask("US"), true); assert.equal(await ask("NG"), false);
+  assert.equal((await x.call("staff/settings", {blocked: "USA"}, x.boss)).status, 400);
+  await x.call("staff/settings", {blocked: ""}, x.boss);
+  assert.equal(await ask("US"), false);
+});
+test("a shared link shows the question, safely", async () => {
+  const x = await app(), {id} = await x.open({title: 'Will "A&B" <script> win $& today?'});
+  const page = '<title>Credivote Market</title><meta name="description" content="x"><!--share-->', out = await preview(page, x.env, new URL(`https://x.test/q/${id}`));
+  assert.match(out, /<title>Will &quot;A&amp;B&quot; &lt;script&gt; win \$&amp; today\? \| Credivote Market<\/title>/);
+  assert.match(out, /og:description" content="Yes 50%/); assert.ok(!out.includes("<script>"));
+  assert.match(await preview(page, x.env, new URL("https://x.test/q/999")), /og:title" content="Credivote Market"/);
+});
+test("news: Nigerian stories in the right place, other countries' politics left out", () => {
+  const say: [string, string | null][] = [
+    ["Meet chemistry professor elected Serbia\u2019s president", null], ["Trump signs new tariff order", null],
+    ["Obi\u2019s aide releases Fidelity letter on disputed bank account", "Politics"], ["Benue commissioner escapes Boxing Day assassination attempt, sister shot", "Politics"],
+    ["Stampedes: Ex-humanitarian affairs director proposes token system for food distribution", null], ["British pound holds near N1,787 following President Trump\u2019s Cuba strike", "Economy"],
+    ["CAF to announce 2028 AFCON host before February ends", "Sports"], ["Anthony Joshua returns to boxing", "Sports"], ["Tinubu meets French president in Abuja", "Politics"],
+    ["Bitcoin falls as US stocks slide", "Crypto"], ["Funke Akindele\u2019s \u2018The Four\u2019 grosses N1.23 billion, sets new Nollywood box-office records", "Culture"],
+    ["2027: Atiku, ADC dismiss claims of phone ban at polling units", "Politics"], ["Mikel Obi speaks on Super Eagles", "Sports"], ["FG tests new petrol in Lagos, Abuja", "Economy"]];
+  for (const [t, c] of say) assert.equal(classify(t), c, t);
+});
+test("news pictures: from the feed, else from the story's page, never unsafe", async () => {
+  assert.equal(feedImage('<media:content url="https://a.ng/1.jpg?x=1&amp;y=2" medium="image"/>'), "https://a.ng/1.jpg?x=1&y=2");
+  assert.equal(feedImage("<description><![CDATA[<img width=\"9\" src='https://a.ng/2.jpg'/>Hi]]></description>"), "https://a.ng/2.jpg");
+  assert.equal(feedImage('<description>&lt;img src=&quot;https://a.ng/3.jpg&quot;&gt;</description>'), "https://a.ng/3.jpg");
+  for (const bad of ['<media:content url="http://a.ng/1.jpg"/>', '<media:content url="javascript:alert(1)"/>', '<enclosure url="https://a.ng/a.mp3" type="audio/mpeg"/>', ""]) assert.equal(feedImage(bad), "");
+  assert.equal(pageImage('<meta content="https://a.ng/4.jpg" property="og:image" />'), "https://a.ng/4.jpg");
+  const x = await app(), feed = (extra = "") => `<rss><item><title>INEC speaks</title><link>https://punchng.com/a</link>${extra}</item><item><title>Serbia elects president</title><link>https://punchng.com/b</link></item></rss>`;
+  await x.db.prepare("INSERT INTO news(url,title,source,category,at) VALUES('https://punchng.com/b','Serbia elects president','Punch','Politics',?)").bind(now()).run();
+  const asked: string[] = [];
+  const get = (async (u: string) => { asked.push(u); return new Response(u.endsWith("/feed/") ? feed() : '<meta property="og:image" content="https://punchng.com/i.jpg">'); }) as unknown as typeof fetch;
+  await readNews(x.db, 5, get); await readNews(x.db, 5, get);
+  const {news} = await x.call("news");
+  assert.deepEqual(news.map((n: any) => [n.title, n.image]), [["INEC speaks", "https://punchng.com/i.jpg"]]);
+  assert.equal(asked.filter((u) => u === "https://punchng.com/a").length, 1);
+});

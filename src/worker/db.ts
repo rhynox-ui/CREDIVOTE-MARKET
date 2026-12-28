@@ -21,6 +21,14 @@ const TABLES = [
   `CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, source TEXT NOT NULL, category TEXT NOT NULL, at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, event_id INTEGER)`,
   `CREATE INDEX IF NOT EXISTS news_at ON news(at)`,
+  // One more key per device, for people who sign in with a wallet.
+  `CREATE TABLE IF NOT EXISTS keys(token TEXT PRIMARY KEY, user_id INTEGER NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS comments(id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL, user_id INTEGER NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL, hidden INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS comments_event ON comments(event_id, id)`,
+  `CREATE INDEX IF NOT EXISTS comments_user ON comments(user_id, at)`,
+  `CREATE INDEX IF NOT EXISTS trades_user ON trades(user_id, id)`,
+  // Each trader's profit at the start of each Nigerian day, for the weekly and monthly tables and the profile chart.
+  `CREATE TABLE IF NOT EXISTS days(day INTEGER NOT NULL, user_id INTEGER NOT NULL, profit INTEGER NOT NULL, PRIMARY KEY(user_id, day)) WITHOUT ROWID`,
   `CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, address TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
 ];
 
@@ -29,12 +37,14 @@ export async function ensureTables(db: D1Database) {
   if (ready.has(db)) return;
   await db.batch(TABLES.map((t) => db.prepare(t)));
   // Added after the first version, so an older database gets it here.
-  await db.prepare("ALTER TABLE events ADD COLUMN state TEXT NOT NULL DEFAULT ''").run().catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
+  for (const add of ["events ADD COLUMN state TEXT NOT NULL DEFAULT ''", "users ADD COLUMN wallet TEXT", "news ADD COLUMN image TEXT NOT NULL DEFAULT ''"])
+    await db.prepare(`ALTER TABLE ${add}`).run().catch((e: unknown) => { if (!/duplicate column/i.test(String(e))) throw e; });
+  await db.prepare("CREATE UNIQUE INDEX IF NOT EXISTS users_wallet ON users(wallet) WHERE wallet IS NOT NULL").run();
   ready.add(db);
 }
 
 export const DEFAULTS = {
-  real: "0", paused: "0", chainId: "84532", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2",
+  real: "0", paused: "0", chainId: "84532", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2", blocked: "US,CU,IR,KP,SY",
   "fee.Politics": "400", "fee.Sports": "500", "fee.Economy": "400", "fee.Crypto": "700", "fee.Culture": "500",
 };
 export type Settings = Record<keyof typeof DEFAULTS, string>;

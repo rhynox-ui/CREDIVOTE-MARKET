@@ -2,11 +2,12 @@
 
 Nigeria's prediction market. People trade Yes and No shares on elections, football, the naira, crypto and culture.
 
-- **Free points**: no wallet, no money value, a leaderboard.
-- **USDC on Base**: a smart contract holds the money. Hidden until the owner turns it on.
+- **Free points**: no money value. Sign in with a wallet, or join with only a name.
+- **USDC on Base**: the money sits in [Gnosis Conditional Tokens](https://github.com/gnosis/conditional-tokens-contracts), the audited vault Polymarket also uses, unchanged. Hidden until the owner turns it on.
 - **Questions are not public to create**: only wallets the owner lists.
 - **States**: one presidential question for each state and the FCT, opened together from Staff, Create.
-- **News**: headlines and links from Nigerian publishers, tied to the questions they affect.
+- **News**: headlines and links from Nigerian publishers, with pictures, tied to the questions they affect.
+- **People**: comments, top holders, activity, profiles, leaderboards by day, week and month.
 
 ## Set up on Cloudflare
 
@@ -14,7 +15,7 @@ Nigeria's prediction market. People trade Yes and No shares on elections, footba
 2. The first deploy creates the database. Nothing to copy.
 3. Settings, Variables: add `OWNER_WALLET` with the owner's wallet address (0x...). Until it is set nobody can sign in as staff.
 4. Optional secret `RPC_URL`: your own Base RPC address. Without it the public one is used.
-5. Open `/staff` in a wallet browser and sign in.
+5. Open the site in a wallet browser, tap Connect wallet, then Menu, Staff.
 
 There is no private key anywhere in this project. Every payment is confirmed by a person in their own wallet.
 
@@ -22,6 +23,16 @@ There is no private key anywhere in this project. Every payment is confirmed by 
 
 Free points: the approvers set in Dev must agree (2 by default).
 USDC: 2 approvers agree on the contract, then anyone can object for 24 hours with a deposit. After an objection the approvers decide once more. With no result 30 days after closing, anyone can void the question and every share pays 0.50.
+
+## How the USDC side is built
+
+`ConditionalTokens` (vault) holds every USDC and issues the Yes and No shares to people's own wallets. `CredivoteMarket` is the trading pool, the approvers and the fees.
+
+- Buy: `buy()` after approving the exact USDC amount.
+- Sell: send the shares to `CredivoteMarket`; it pays USDC back in the same transaction.
+- Collect: send finished shares the same way, or call `settle()` and then `redeemPositions()` on the vault, without our site.
+
+Owner deploys both from Staff, Dev (two confirmations).
 
 ## Fees (USDC only)
 
@@ -33,7 +44,7 @@ Can: list creators and approvers (a new approver waits 48 hours), pause buying, 
 Can't: take users' money, change a question's rules or closing time later, or decide a result alone.
 The owner does choose the approvers, so users trust the owner to choose honest, independent people.
 
-**The contract has tests but no outside audit. Get one, and legal advice, before real money.**
+**The vault has been audited by others. `CredivoteMarket` has tests but no outside audit. Get one, and legal advice, before real money.**
 
 ## Work on it
 
@@ -45,3 +56,5 @@ cd contracts && npm install && npm test   # npm run export after changing the co
 ## Pictures
 
 The home banner uses art supplied by the project owner. The state map is simplified from [svg-maps](https://github.com/VictorCazanave/svg-maps) (CC BY 4.0).
+
+News pictures load from the publishers. `contracts/vendor/ConditionalTokens.json` is the build Gnosis published (LGPL-3.0, licence beside it).
