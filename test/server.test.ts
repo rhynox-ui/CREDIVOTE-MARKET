@@ -393,3 +393,20 @@ test("random questions: their own subject, only from people on the list", async 
   assert.equal((await x.call("staff/desk", null, x.boss)).settings["fee.Random"], "500");
   assert.equal((await x.call("trade", {market: 1, yes: true, buy: true, amount: 10e6}, ada)).me.positions.length, 1);
 });
+
+test("the banner on the home page is written by staff, and only links inside the site", async () => {
+  const x = await app(), ada = await x.join("Ada"), b = {top: "Saturday, 5pm", title: "Super Eagles v Ghana", text: "Will they win?", button: "Trade now", to: "/q/1", image: ""};
+  assert.equal((await x.call("home")).front.banners[0].title, "Predict. Stake. Win.");
+  assert.equal((await x.call("staff/front", {banners: [b], count: null}, ada)).status, 401);
+  const at = now() + 86400;
+  await x.call("staff/front", {banners: [b, {...b, title: "New music Friday", to: "/?s=Culture"}], count: {title: "Kick-off", at}}, x.boss);
+  const {front} = await x.call("home");
+  assert.deepEqual(front.banners.map((y: any) => y.title), ["Super Eagles v Ghana", "New music Friday"]); assert.deepEqual(front.count, {title: "Kick-off", at});
+  for (const bad of [{to: "https://evil.test"}, {to: "//evil.test"}, {to: "/\\evil.test"}, {to: "javascript:alert(1)"}, {to: ""}, {title: ""}, {title: "x".repeat(61)}, {image: "http://a.ng/1.jpg"}])
+    assert.equal((await x.call("staff/front", {banners: [{...b, ...bad}], count: null}, x.boss)).status, 400, JSON.stringify(bad));
+  assert.equal((await x.call("staff/front", {banners: Array(6).fill(b), count: null}, x.boss)).status, 400);
+  assert.equal((await x.call("staff/front", {banners: [b], count: {title: "Old", at: now() - 5}}, x.boss)).status, 400);
+  assert.equal((await x.call("staff/settings", {front: "{}"}, x.boss)).status, 400);
+  await x.call("staff/front", {banners: [], count: null}, x.boss);
+  assert.equal((await x.call("home")).front.banners[0].title, "Predict. Stake. Win.");
+});

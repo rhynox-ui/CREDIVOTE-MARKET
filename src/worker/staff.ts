@@ -1,7 +1,7 @@
 // The private side: who may create questions, who approves results, and the dev page.
 import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
 import {base} from "viem/chains";
-import {CANDIDATES, CATEGORIES, loginText, NO, STATES, stateQuestion, VOID, VOTING, YES, type Category, type Staff} from "../shared/types.ts";
+import {CANDIDATES, CATEGORIES, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Front, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
 
@@ -141,7 +141,7 @@ export async function vote(db: D1Database, who: Staff, id: number, answer: strin
 const RULE: Partial<Record<keyof Settings, (v: string) => boolean>> = {
   real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453" || v === "84532",
   contract: (v) => v === "" || isAddress(v, {strict: false}), approvals: (v) => /^[1-5]$/.test(v),
-  start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
+  front: () => false, start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, blocked: (v) => v === "" || /^[A-Z]{2}(,[A-Z]{2})*$/.test(v), seed: (v) => +v >= 10 && +v <= 1e7,
 };
 export async function setSettings(db: D1Database, who: Staff, b: Record<string, unknown>) {
   const entries = Object.entries(b).map(([k, v]) => [k, String(v).trim()] as [keyof Settings, string]);
@@ -157,6 +157,24 @@ export async function setSettings(db: D1Database, who: Staff, b: Record<string, 
   }
   if (next.real === "1" && !next.contract) throw new Bad("Deploy the contract first.");
   if (entries.length) await db.batch([...entries.map(([k, v]) => db.prepare("INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, v)), note(db, who, `Settings: ${entries.map((e) => e.join("=")).join(", ")}`)]);
+}
+
+export const frontOf = (raw: string): Front => { try { const f = JSON.parse(raw) as Front; return f.banners.length ? f : FRONT; } catch { return FRONT; } };
+/** The banners and countdown on the home page. An empty list brings back the standard banner. */
+export async function setFront(db: D1Database, who: Staff, b: Record<string, unknown>) {
+  if (!Array.isArray(b.banners) || b.banners.length > 5) throw new Bad("You can have up to 5 banners.");
+  const banners = b.banners.map((x: Record<string, unknown>, i): Banner => {
+    const n = `Banner ${i + 1}`, line = (k: string, what: string, min: number, max: number) => str(String(x?.[k] ?? "").replace(/\s+/g, " "), min, max, `${n}, ${what}`);
+    const v = {top: line("top", "small line", 0, 60), title: line("title", "headline", 3, 60), text: line("text", "text", 0, 160), button: line("button", "button", 0, 28), to: line("to", "link", 0, 200), image: line("image", "picture", 0, 500)};
+    // Only pages of this site, so a banner can't send people somewhere else.
+    if (v.button && !/^\/(?![/\\])[\w\-/?=&#%.]*$/.test(v.to)) throw new Bad(`${n}: choose where the button goes.`);
+    if (v.image && !/^https:\/\/[^\s"'<>]+$/.test(v.image)) throw new Bad(`${n}: the picture link must start with https://`);
+    return v;
+  });
+  const c = b.count as {title?: unknown; at?: unknown} | null, count = c ? {title: str(c.title, 3, 40, "Countdown"), at: Number(c.at)} : null;
+  if (count && (!Number.isSafeInteger(count.at) || count.at < now() || count.at > now() + 3 * 365 * 86400)) throw new Bad("Pick a countdown date that is still to come.");
+  await db.batch([db.prepare("INSERT INTO settings VALUES('front',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(JSON.stringify({banners, count})), note(db, who, `Home page: ${banners.map((x) => x.title).join(" | ") || "standard banner"}`)]);
+  return {front: frontOf(JSON.stringify({banners, count}))};
 }
 
 export async function setPerson(db: D1Database, who: Staff, b: Record<string, unknown>) {

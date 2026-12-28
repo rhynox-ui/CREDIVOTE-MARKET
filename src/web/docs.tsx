@@ -30,7 +30,7 @@ function Calculator() {
 
 function Start() {
   const {config} = useApp();
-  return <><p className="lead-p">Credivote Market lets you trade on what will happen in Nigeria: who wins the 2027 election, which candidate takes your state, where the naira closes, who lifts the cup. If you are right, your shares pay out. If you are wrong, they are worth nothing.</p>
+  return <><p className="lead-p">Credivote Market lets you trade on what will happen in Nigeria: who lifts the cup, where the naira closes, whether it rains in Lagos on Friday, who wins an election. If you are right, your shares pay out. If you are wrong, they are worth nothing.</p>
     <H>The idea in one example</H>
     <p>A question asks: "Will the Super Eagles win on Saturday?" Yes costs 60 and No costs 40, out of 100. You think they will win, so you spend 60 points and get about 100 Yes shares.</p>
     <ul><li>They win: each Yes share pays 1 point. You get 100 back, a profit of 40.</li><li>They lose or draw: Yes shares pay nothing. You lose the 60.</li><li>They score early and Yes rises to 80 before trading closes: you can sell then for about 80 and keep a profit of 20, whatever happens next.</li></ul>
@@ -41,7 +41,7 @@ function Start() {
     <ol><li>Tap <b>Connect wallet</b> at the top of the page and pick your wallet. On a phone, open credivote.xyz inside the wallet app's own browser.</li><li>Sign the message your wallet shows. It names our site, your address and a one-time code. It is free and gives us no control over the wallet.</li><li>You start with {config.start.toLocaleString("en")} points. Take {config.daily.toLocaleString("en")} more every day in <Link to="/portfolio">Portfolio</Link>.</li></ol>
     <p>No wallet? Choose <b>Continue without a wallet</b> and pick a name. That account lives only in this browser. If you clear the browser's data or lose the phone, it is gone, so connect a wallet when you can. Your name and points stay the same.</p>
     <H>Make your first trade</H>
-    <ol><li>Open a question from the <Link to="/">home page</Link>, the <Link to="/states">state map</Link> or a news story.</li><li>Read the rules. They say exactly what counts as Yes and where the result will come from.</li><li>Tap Yes or No, type an amount and check the figures. "You get if Yes" is the full payout, including what you spent.</li><li>Confirm. Your shares appear in <Link to="/portfolio">Portfolio</Link>, where you can follow or sell them.</li></ol></>;
+    <ol><li>Open a question from the <Link to="/">home page</Link>, a news story or the <Link to="/elections">elections page</Link>.</li><li>Read the rules. They say exactly what counts as Yes and where the result will come from.</li><li>Tap Yes or No, type an amount and check the figures. "You get if Yes" is the full payout, including what you spent.</li><li>Confirm. Your shares appear in <Link to="/portfolio">Portfolio</Link>, where you can follow or sell them.</li></ol></>;
 }
 
 function Trading() {

@@ -1,7 +1,8 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useState, type ReactNode} from "react";
-import {CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
+import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, FEE_RATES, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
+import {Countdown, Hero} from "./hero.tsx";
 import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
 import {chainName, deploy, openOnBase, read, scan, usdcOf, write} from "./wallet.ts";
 
@@ -12,11 +13,11 @@ export default function Staff() {
     <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>
     <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
   const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
-  const tabs = [s.creator && ["create", "Create"], s.creator && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
+  const tabs = [s.creator && ["create", "Create"], s.creator && ["random", "Random"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.creator && ["front", "Home page"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
   const now = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0], p = {d, load: desk.load};
   return <><header className="h"><h1>Staff</h1><span className="mute">Signed in: {s.name}</span></header>
     <nav className="cats">{tabs.map(([k, t]) => <button key={k} className={k === now ? "on" : ""} onClick={() => setTab(k)}>{t}</button>)}</nav>
-    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : <Dev {...p} />}</>;
+    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "random" ? <Random {...p} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : now === "front" ? <FrontDesk {...p} /> : <Dev {...p} />}</>;
 }
 type P = {d: Desk; load: () => Promise<void>};
 
@@ -93,6 +94,30 @@ function Random({d, load}: P) {
     <div className="chips">{([["Tomorrow", 1], ["3 days", 3], ["1 week", 7], ["1 month", 30]] as const).map(([t, n]) => <button type="button" key={t} onClick={() => setF({...f, closes: at(midnight(n))})}>{t}</button>)}</div>
     <p className="mute">Don't ask about someone dying, being hurt or arrested, or about private people.</p>
     <button className="btn main" disabled={!!busy || (several && answers.length < 2)}>{busy || "Publish with free points"}</button></form>;
+}
+
+const PAGES: [string, string][] = [["/?s=All", "All open questions"], ["/docs/start", "How it works"], ["/news", "News"], ["/elections", "2027 elections"], ["/leaders", "Leaderboard"], ["/portfolio", "Portfolio"], ...CATEGORIES.map((c): [string, string] => [`/?s=${c}`, `Subject: ${c}`])];
+const NEW: Banner = {top: "", title: "", text: "", button: "Trade now", to: "/?s=All", image: ""};
+/** The words at the top of the home page. */
+function FrontDesk({d}: P) {
+  const {front, toast, reload} = useApp(), [list, setList] = useState(front.banners), [count, setCount] = useState(front.count ? {title: front.count.title, at: at(front.count.at * 1000)} : null), [i, setI] = useState(0), [busy, run] = useBusy();
+  const n = Math.min(i, list.length - 1), b = list[n]!, set = (k: keyof Banner) => (e: {target: {value: string}}) => setList(list.map((x, j) => (j === n ? {...x, [k]: e.target.value} : x)));
+  const open = d.events.filter((e) => isOpen(e) && !e.hidden && !e.state), known = [...PAGES.map((p) => p[0]), ...open.map((e) => `/q/${e.id}`)], sec = count ? Math.floor(new Date(count.at).getTime() / 1000) : 0;
+  const move = (by: number) => { const l = [...list], [x] = l.splice(n, 1); l.splice(n + by, 0, x!); setList(l); setI(n + by); };
+  const save = (body: {banners: Banner[]; count: Front["count"]}, t: string) => run("Saving…", async () => { const r = await api<{front: Front}>("staff/front", body); setList(r.front.banners); setI(0); if (!r.front.count) setCount(null); await reload(); toast(t); });
+  return <form className="form wide" onSubmit={(e) => { e.preventDefault(); void save({banners: list, count: count && {title: count.title, at: sec}}, "The home page is updated."); }}>
+    <p>Write what people see first. Post about anything: a match, a new song, the naira, a holiday. With more than one banner, they take turns.</p>
+    <div className="chips" role="group" aria-label="Banners">{list.map((x, j) => <button type="button" key={j} className={j === n ? "on" : ""} onClick={() => setI(j)}>{j + 1}. {x.title.slice(0, 22) || "New"}</button>)}{list.length < 5 && <button type="button" onClick={() => { setList([...list, NEW]); setI(list.length); }}>+ Add a banner</button>}</div>
+    <div className="preview"><small>Preview</small><Hero key={n} still list={[{...b, title: b.title || "Your headline here"}]} /></div>
+    <div className="two"><label>Small line on top<input value={b.top} onChange={set("top")} maxLength={60} placeholder="Super Eagles v Ghana, Saturday" /></label><label>Headline<small>The last word is light green</small><input value={b.title} onChange={set("title")} maxLength={60} required /></label></div>
+    <label>Text<input value={b.text} onChange={set("text")} maxLength={160} placeholder="Will they win? Pick a side before kick-off." /></label>
+    <div className="two"><label>Button<small>Leave empty for no button</small><input value={b.button} onChange={set("button")} maxLength={28} /></label>
+      <label>The button opens<select value={b.to} onChange={set("to")}>{!known.includes(b.to) && <option value={b.to}>{b.to}</option>}{open.length > 0 && <optgroup label="Open questions">{open.map((e) => <option key={e.id} value={`/q/${e.id}`}>{e.icon} {e.title}</option>)}</optgroup>}<optgroup label="Pages">{PAGES.map(([to, t]) => <option key={to} value={to}>{t}</option>)}</optgroup></select></label></div>
+    <label>Picture link, if you want another picture<small>Leave empty for Zuma Rock. Only use pictures you are allowed to use.</small><input type="url" value={b.image} onChange={set("image")} maxLength={500} placeholder="https://" /></label>
+    <div className="chips"><button type="button" disabled={n === 0} onClick={() => move(-1)}>Move earlier</button><button type="button" disabled={n === list.length - 1} onClick={() => move(1)}>Move later</button><button type="button" disabled={list.length < 2} onClick={() => { setList(list.filter((_, j) => j !== n)); setI(Math.max(0, n - 1)); }}>Remove this banner</button></div>
+    <label className="tick"><input type="checkbox" checked={!!count} onChange={(e) => setCount(e.target.checked ? {title: "", at: at(midnight(7))} : null)} />Show a countdown beside the banner</label>
+    {count && <><div className="two"><label>Counting down to<input value={count.title} onChange={(e) => setCount({...count, title: e.target.value})} minLength={3} maxLength={40} placeholder="AFCON final" required /></label><label>Date and time (your local time)<input type="datetime-local" value={count.at} onChange={(e) => setCount({...count, at: e.target.value})} required /></label></div>{sec > 0 && <Countdown title={count.title || "Counting down to"} at={sec} />}</>}
+    <div className="chips"><button className="go-in" disabled={!!busy}>{busy || "Save the home page"}</button><button type="button" disabled={!!busy} onClick={() => confirm("Bring back the standard banner? Yours will be removed.") && save({banners: [], count: null}, "The standard banner is back.")}>Bring back the standard one</button></div></form>;
 }
 
 function Questions({d, load}: P) {

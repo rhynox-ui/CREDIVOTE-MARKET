@@ -68,7 +68,7 @@ let front: {db: D1Database; at: number; v: object} | null = null;
 async function home(db: D1Database) {
   if (front?.db === db && Date.now() - front.at < 5000) return front.v;
   // The long texts are only needed on a question's own page.
-  const v = {stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, SEEN, 12)};
+  const v = {front: staff.frontOf((await settings(db)).front), stats: await homeStats(db), events: (await events(db)).map((e) => ({...e, rules: "", source: "", keywords: ""})), news: await news(db, SEEN, 12)};
   front = {db, at: Date.now(), v};
   return v;
 }
@@ -140,6 +140,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
       return {ok: true};
     }
     case "GET staff/stats": await who("owner"); return staff.stats(db);
+    case "POST staff/front": return staff.setFront(db, await who("creator"), b);
     case "POST staff/settings": await staff.setSettings(db, await who("owner"), b); return {ok: true};
     case "POST staff/person": await staff.setPerson(db, await who("owner"), b); return {ok: true};
   }
@@ -159,7 +160,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
 const html = (s: string) => s.replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"})[c]!);
 /** The site's page with the question's own title, so a link sent on WhatsApp or X shows what it is about. */
 export async function preview(page: string, env: Env, url: URL) {
-  let title = "Credivote Market", about = "Nigeria's prediction market. Trade on elections, football, the naira and more.";
+  let title = "Credivote Market", about = "Nigeria's prediction market. Trade on football, the naira, music, elections and whatever Nigeria is talking about.";
   const id = Number(/^\/q\/(\d{1,12})$/.exec(url.pathname)?.[1]);
   if (id) {
     await ensureTables(env.DB);

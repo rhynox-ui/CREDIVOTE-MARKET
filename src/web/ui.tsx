@@ -1,12 +1,12 @@
 import {createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode} from "react";
-import {CATEGORIES} from "../shared/types.ts";
+import {CATEGORIES, type Front} from "../shared/types.ts";
 import type {Config, EventView, NewsView, Stats} from "../shared/types.ts";
 import {ago, pct, pts, short, usd, type Me} from "./api.ts";
 import {connected, say, wallets, type Found} from "./wallet.ts";
 
 export type Mode = "points" | "usdc";
 export type Ask = "join" | "wallet" | "account" | "search" | "menu" | null;
-export interface App { config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: Ask) => void; signIn: (w: Found, step: (s: string) => void) => Promise<void>; signOut: () => void; saved: number[]; save: (id: number) => void; reload: () => Promise<void>; wallet: string | null }
+export interface App { front: Front; config: Config; stats: Stats; events: EventView[]; news: NewsView[]; me: Me | null; setMe: (m: Me | null) => void; mode: Mode; setMode: (m: Mode) => void; go: (to: string) => void; path: string; toast: (t: string, bad?: boolean) => void; ask: (what: Ask) => void; signIn: (w: Found, step: (s: string) => void) => Promise<void>; signOut: () => void; saved: number[]; save: (id: number) => void; reload: () => Promise<void>; wallet: string | null }
 export const Ctx = createContext<App>(null!);
 export const useApp = () => useContext(Ctx);
 
@@ -80,8 +80,9 @@ export function Menu({close}: {close: () => void}) {
     <nav className="items"><button className="it" onClick={() => ask("search")}><svg className="i" viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm5 12l5 5" /></svg>Search</button>
       <h3>Markets</h3>{row("/", "All questions", "home")}
       <div className="subj">{CATEGORIES.map((c) => <Link key={c} to={`/?s=${c}`} onClick={close}>{c}</Link>)}</div>
-      {row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}
+      
       {row("/news", "News", "news")}{row("/activity", "Live activity", "pulse")}{row("/leaders", "Leaderboard", "cup")}
+      <h3>2027 elections</h3>{row("/elections", "Overview", "page")}{row("/candidates", "Candidates", "people")}{row("/states", "States", "map", "36 + FCT")}
       <h3>You</h3>{row("/portfolio", "Portfolio", "bag", me ? undefined : "Daily points")}{row("/?s=Saved", "Saved questions", "save")}{me && row(`/u/${me.id}`, "Public profile", "user")}{me?.staff && row("/staff", "Staff", "key")}
       <h3>Learn</h3>{row("/docs/start", "How it works", "help")}{row("/docs", "Full guide", "book")}{row("/docs/fees", "Fees", "percent")}{row("/docs/safety", "Safety and risks", "shield")}{row("/docs/help", "Problems and answers", "help")}{row("/terms", "Terms and privacy", "page")}
       <a className="it" href="https://x.com/Creditvote" target="_blank" rel="noopener noreferrer"><Icon n="x" />Follow @Creditvote</a>

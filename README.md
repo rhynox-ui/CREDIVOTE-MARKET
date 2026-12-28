@@ -1,6 +1,8 @@
 # Credivote Market
 
-Nigeria's prediction market. People trade Yes and No shares on elections, football, the naira, crypto and culture.
+Nigeria's prediction market. People trade Yes and No shares on football, the naira, music, crypto, elections and anything else happening in Nigeria.
+
+- **Home page words**: staff change the banners and countdown in Staff, Home page.
 
 - **Free points**: no money value. Sign in with a wallet, or join with only a name.
 - **USDC on Base**: the money sits in [Gnosis Conditional Tokens](https://github.com/gnosis/conditional-tokens-contracts), the audited vault Polymarket also uses, unchanged. Hidden until the owner turns it on.

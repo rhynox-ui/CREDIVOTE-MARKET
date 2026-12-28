@@ -1,4 +1,4 @@
-export const CATEGORIES = ["Politics", "Sports", "Economy", "Crypto", "Culture", "Random"] as const;
+export const CATEGORIES = ["Sports", "Economy", "Culture", "Politics", "Crypto", "Random"] as const;
 export type Category = (typeof CATEGORIES)[number];
 /** Fee rate in basis points: fee = shares x rate x price x (1 - price). Same model and levels as Polymarket. */
 export const FEE_RATES: Record<Category, number> = {Politics: 400, Sports: 500, Economy: 400, Crypto: 700, Culture: 500, Random: 500};
@@ -15,6 +15,10 @@ export interface EventView {
   keywords: string; state: string; markets: MarketView[];
 }
 export interface NewsView { id: number; title: string; url: string; source: string; at: number; category: string; pinned: boolean; hidden?: boolean; eventId: number | null; image: string }
+/** The top of the home page, written by staff. */
+export interface Banner { top: string; title: string; text: string; button: string; to: string; image: string }
+export interface Front { banners: Banner[]; count: {title: string; at: number} | null }
+export const FRONT: Front = {banners: [{top: "What's happening in Nigeria", title: "Predict. Stake. Win.", text: "Football, the naira, music, the weather, elections. Pick a side and win if you're right.", button: "Explore questions", to: "/?s=All", image: ""}], count: null};
 export interface Stats { traders: number; today: number }
 export interface Config { real: boolean; /** USDC trading is not offered in the visitor's country. */ blocked: boolean; paused: boolean; chainId: number; contract: string; start: number; daily: number }
 export interface Me { id: number; name: string; wallet: string | null; staff: boolean; balance: number; dailyAt: number; positions: Position[] }

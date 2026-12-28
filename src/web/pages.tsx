@@ -2,14 +2,15 @@ import {useEffect, useState} from "react";
 import {CATEGORIES, type Act, type EventView, type Leader, type Profile} from "../shared/types.ts";
 import {ago, api, date, pct, pts, store, usd, type EventPage, type Me} from "./api.ts";
 import {Card, Change, Chart, COLORS, isOpen, Link, money, Name, News, RESULT, Star, useApp, useBusy, useLoad, view} from "./ui.tsx";
-import {Candidates, Countdown, LiveStates, StateMap, StatsBar, Why} from "./election.tsx";
+import {Elections, StatsBar, Why} from "./election.tsx";
+import {Top} from "./hero.tsx";
 import {Trade} from "./trade.tsx";
 import {collectUsdc, object, read, scan, write} from "./wallet.ts";
 
 /** A subject picked in the menu: /?s=Politics */
 const subject = () => { const s = new URLSearchParams(location.search).get("s") ?? ""; return [...CATEGORIES, "Saved"].includes(s) ? s : "All"; };
 export function Home() {
-  const {events, news, mode, saved, config, me, ask} = useApp(), [cat, setCat] = useState(subject), [q, setQ] = useState(""), [sort, setSort] = useState("top");
+  const {events, news, mode, saved, config, me, ask, front} = useApp(), [cat, setCat] = useState(subject), [q, setQ] = useState(""), [sort, setSort] = useState("top");
   useEffect(() => { const f = () => { setCat(subject()); document.getElementById("markets")?.scrollIntoView(); }; addEventListener("cv-cat", f); if (subject() !== "All") f(); return () => removeEventListener("cv-cat", f); }, []);
   const all = events.filter((e) => mode === "points" || e.markets.some((m) => m.chain));
   const vol = (e: (typeof all)[number]) => view(e, mode).volume;
@@ -19,22 +20,17 @@ export function Home() {
   const plain = cat === "All" && !q && sort === "top";
   // On the first view the random ones get their own section, so they are not listed twice.
   const random = plain ? list.filter((e) => e.category === "Random") : [], main = plain ? list.filter((e) => e.category !== "Random") : list;
-  const explore = () => { const t = document.getElementById("markets"); t?.scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth"}); };
   return <>
-    {plain && <><div className="first"><section className="hero">
-      <div className="rock"><img src="/rock.webp" alt="Zuma Rock, with two Nigerian flags" width="1500" height="533" fetchPriority="high" /></div>
-      <div className="say"><p>Nigeria 2027 presidential election</p><h1>Predict. Stake. <em>Win.</em></h1>
-        <p>Back your candidate{all.some((e) => e.state) && " in any state"} and {mode === "usdc" ? "earn" : "win points"} if your prediction is correct.</p>
-        {all.length ? <button className="btn" onClick={explore}>Explore markets →</button> : <Link to="/docs/start" className="btn">See how it works →</Link>}</div>
-    </section><Countdown /></div>
-    {all.length > 0 && <StatsBar />}<div className={all.length ? "three" : "three duo"}><Candidates /><StateMap />{all.length > 0 && <LiveStates />}</div><Why /></>}
+    {plain && <><Top front={front} />{all.length > 0 && <StatsBar />}</>}
     {plain && !all.length ? <div className="note" id="markets"><b>The first questions open soon.</b><p>Set up your account now and you start with {config.start.toLocaleString("en")} free points.</p><span className="chips">{!me && <button className="go-in" onClick={() => ask("wallet")}>Connect wallet</button>}<Link to="/docs/start" className="btn line">Read how it works</Link></span></div> : <>
+    {plain && <h2 className="openq">Open questions</h2>}
     <nav className="cats" id="markets" aria-label="Subjects">{["All", ...CATEGORIES, "Saved"].map((c) => <button key={c} className={c === cat ? "on" : ""} onClick={() => setCat(c)}>{c}</button>)}</nav>
     <div className="find"><input type="search" placeholder="Search questions" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search questions" />
       <select value={sort} onChange={(e) => setSort(e.target.value)} aria-label="Order"><option value="top">Most traded</option><option value="new">Newest</option><option value="soon">Closing soon</option><option value="done">Finished</option></select></div>
     {main.length ? <div className="cards">{main.map((e) => <Card key={e.id} e={e} />)}</div> : random.length ? null : <p className="empty">{cat === "Saved" ? "Nothing saved yet. Tap the ribbon on a question to keep it here." : all.length ? "Nothing here yet." : "The first questions are coming soon."}</p>}</>}
     {random.length > 0 && <section><header className="h"><h2>Random</h2>{random.length > 6 && <Link to="/?s=Random">See all {random.length}</Link>}</header><p className="sub">Weather, light, holidays, anything we find interesting.</p><div className="cards">{random.slice(0, 6).map((e) => <Card key={e.id} e={e} />)}</div></section>}
-    {plain && news.length > 0 && <section><header className="h"><h2>Nigerian news</h2><Link to="/news">See all</Link></header><News lead list={news.slice(0, 5)} /></section>}
+    {plain && news.length > 0 && <section><header className="h"><h2>What's happening in Nigeria</h2><Link to="/news">See all</Link></header><News lead list={news.slice(0, 5)} /></section>}
+    {plain && <><Elections /><Why /></>}
   </>;
 }
 
