@@ -4,6 +4,7 @@ import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, govern
 import {alike} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
+import {ELECTION} from "../shared/questions.ts";
 import {Face, Ico, split, isOpen, Link, RESULT, Part, useApp, useBusy, useLoad} from "./ui.tsx";
 import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, dollarOf, payUsdc, read, supplyOf, usdcOf, tokenOf, write} from "./chain.ts";
 import {NETWORK, SCAN} from "./wallet.ts";
@@ -115,11 +116,12 @@ function Create({d, load, next}: P & {next: () => void}) {
   const {toast, reload} = useApp(), [f, setF] = useState(EMPTY), [photo, setPhoto] = useState(""), [busy, run] = useBusy();
   const set = (k: keyof Form) => (e: {target: {value: string}}) => setF({...f, [k]: e.target.value});
   const gaps = Object.values(f).some((v) => /\[[^\]]*\]/.test(v)), answers = f.answers.split("\n").map((x) => x.trim()).filter(Boolean);
-  const only = useApp().config.focus !== "all", main = TEMPLATES[0]![1], noPresident = VOTING * 1000 > Date.now() && !d.events.some((e) => alike(e.title, main.title) === "same" && !e.done && !e.hidden);
+  const only = useApp().config.focus !== "all";
   const missing = STATES.filter((x) => !d.events.some((e) => e.state === x)), example = stateQuestion("Lagos");
-  return <>{noPresident && <div className="note"><b>The main question isn't open yet</b><p>"{main.title}" It fills the candidates on the home page.</p>
-    <details><summary>Read the rules it will have</summary><p>{main.rules}</p><p>Answers: {main.answers.split("\n").join(", ")}</p></details>
-    <button className="btn main" disabled={!!busy} onClick={() => confirm("Open the presidential question now? Its rules can't be changed later.") && run("Opening…", async () => { await publish({...main, answers: main.answers.split("\n"), closesAt: VOTING, due: DECLARED}); toast("The presidential question is live."); await Promise.all([load(), reload()]); })}>{busy || "Open the presidential question"}</button> <button className="btn line" onClick={() => { setF(main); setTimeout(() => document.getElementById("write")?.scrollIntoView({behavior: "smooth"}), 50); }}>Change something first</button></div>}
+  const ready = ELECTION.filter((q) => q.closesAt * 1000 > Date.now() && !d.events.some((e) => alike(e.title, q.title) === "same" && !e.done && !e.hidden));
+  return <>{ready.length > 0 && <div className="note"><b>{ready.length} ready election question{ready.length > 1 && "s"}</b><p>The president, the Senate, the House of Representatives and the governors. Their rules can't be changed later.</p>
+    <details><summary>Read the questions and rules</summary>{ready.map((q) => <p key={q.title}><b>{q.title}</b><br />{q.rules}</p>)}</details>
+    <button className="btn main" disabled={!!busy} onClick={() => confirm(`Open ${ready.length} question${ready.length > 1 ? "s" : ""}? Their rules can't be changed later.`) && run("Opening…", async () => { const {made} = await api<{made: number}>("staff/election", {}); toast(`${made} election questions are open.`); await Promise.all([load(), reload()]); })}>{busy || "Open them all"}</button></div>}
   {missing.length > 0 && VOTING * 1000 > Date.now() && <div className="note"><b>State map: {missing.length === 37 ? "open all 37 questions" : `${missing.length} missing`}</b>
     <p>One question for each state and the FCT: which candidate gets the most votes there. They close on voting day at 8am.</p>
     <details><summary>Read the rules they will have</summary><p><b>{example.title}</b></p><p>{example.rules}</p><p>Answers: {[...CANDIDATES, "Another candidate"].join(", ")}</p></details>

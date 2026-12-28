@@ -144,6 +144,7 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     }
     case "POST staff/create": return staff.createEvent(db, await who("creator"), b);
     case "POST staff/face": await staff.saveFace(db, await who("creator"), b); return {ok: true};
+    case "POST staff/election": return staff.openElection(db, await who("creator"));
     case "POST staff/states": return staff.createStates(db, await who("creator"));
     case "POST staff/edit": { const s = await who("creator"); if (b.featured !== undefined && !s.owner) throw new Bad("Only the owner can feature a question.", 403); await staff.editEvent(db, s, Number(b.id), b); return {ok: true}; }
     case "POST staff/link": { const s = await who("creator"), set = await settings(db); if (!set.contract) throw new Bad("Deploy the contract first."); await link(db, reader(env, set), Number(b.event), Array.isArray(b.ids) ? b.ids.map(Number) : []); await staff.note(db, s, `Opened in USDC: question ${b.event}`).run(); return {ok: true}; }
@@ -243,6 +244,9 @@ export default {
   },
   async scheduled(c, env) {
     await ensureTables(env.DB);
+    // Set by hand in the database when the owner asks for the election questions to be opened for them.
+    const [owner] = staff.owners(env);
+    if (owner && (await env.DB.prepare("DELETE FROM settings WHERE k='open' RETURNING v").first<{v: string}>())?.v === "election") await staff.openElection(env.DB, {address: owner, owner: true, creator: true, approver: true, name: "Owner"});
     const minute = Math.floor(c.scheduledTime / 60_000);
     const jobs = await Promise.allSettled([syncNow(env), verify(env), readNews(env.DB, minute), points.saveDay(env.DB)]);
     for (const j of jobs) if (j.status === "rejected") console.error(String(j.reason));

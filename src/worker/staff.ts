@@ -2,6 +2,7 @@
 import {alike} from "../shared/same.ts";
 import {createPublicClient, getAddress, http, isAddress, verifyMessage, type Hex} from "viem";
 import {base} from "viem/chains";
+import {ELECTION, PHOTOS} from "../shared/questions.ts";
 import {CANDIDATES, CATEGORIES, DECLARED, ELECTION_FRONT, loginText, FRONT, NO, STATES, stateQuestion, VOID, VOTING, YES, type Banner, type Category, type Faces, type Front, type Staff} from "../shared/types.ts";
 import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
 import {settle} from "./points.ts";
@@ -122,6 +123,23 @@ function dates(closes: number, due: number, t: number) {
 }
 function dueAfter(closes: number, due: number) {
   if (due && (!Number.isSafeInteger(due) || due < closes || due > closes + 2 * 365 * 86400)) throw new Bad("The result can't be expected before trading closes. Change one of the two dates.");
+}
+
+/** Opens every ready election question that isn't there yet, all or nothing, and gives candidates without a photo the ready one. Safe to run twice. */
+export async function openElection(db: D1Database, who: Staff) {
+  const t = now(), ready = ELECTION.filter((q) => q.closesAt > t + 600);
+  const all = JSON.stringify(await Promise.all(ready.map(async (q) => ({...q, answers: q.answers.length ? q.answers : [""], multi: +(q.answers.length > 0), top: +(q === ELECTION[0]), ...(await pool(db, q.answers.length))}))));
+  const v = (k: string) => `json_extract(q.value,'$.${k}')`, fresh = "e.created_at=?2 AND NOT EXISTS (SELECT 1 FROM markets WHERE event_id=e.id)";
+  const [made] = await db.batch([
+    db.prepare(`INSERT INTO events(title,category,icon,rules,source,closes_at,due,multi,keywords,featured,created_by,created_at)
+      SELECT ${["title", "category", "icon", "rules", "source", "closesAt", "due", "multi", "keywords", "top"].map(v).join()},?3,?2 FROM json_each(?1) q
+      WHERE NOT EXISTS (SELECT 1 FROM events WHERE title=${v("title")} COLLATE NOCASE AND done=0 AND hidden=0) ORDER BY q.key DESC`).bind(all, t, who.address),
+    db.prepare(`INSERT INTO markets(event_id,label,y,n) SELECT e.id, a.value, ${v("y")}, ${v("n")} FROM json_each(?1) q JOIN events e ON e.title=${v("title")}, json_each(${v("answers")}) a WHERE ${fresh} ORDER BY e.id, a.key`).bind(all, t),
+    db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT m.id,0,?1,m.n*1.0/(m.y+m.n) FROM markets m JOIN events e ON e.id=m.event_id WHERE e.created_at=?1 AND NOT EXISTS (SELECT 1 FROM prices WHERE market_id=m.id)").bind(t),
+    db.prepare("INSERT INTO faces SELECT json_extract(value,'$.label'),json_extract(value,'$.image'),json_extract(value,'$.credit'),json_extract(value,'$.link') FROM json_each(?) WHERE 1 ON CONFLICT DO NOTHING").bind(JSON.stringify(PHOTOS)),
+    note(db, who, "Opened the election questions"),
+  ]);
+  return {made: made!.meta.changes};
 }
 
 export async function createEvent(db: D1Database, who: Staff, b: Record<string, unknown>) {

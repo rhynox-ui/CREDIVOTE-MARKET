@@ -12,7 +12,7 @@ import {ensureTables, now, type Env} from "../src/worker/db.ts";
 import {classify, FEEDS, feedImage, match, pageImage, parseFeed, readNews} from "../src/worker/news.ts";
 import {settle, dayStart, saveDay} from "../src/worker/points.ts";
 import {editEvent, faces} from "../src/worker/staff.ts";
-import {ELECTION} from "../src/shared/questions.ts";
+import {ELECTION, PHOTOS} from "../src/shared/questions.ts";
 import {CANDIDATES, DECLARED, governorOf, GUBER, loginText, refText, STATES, VOTING, type ChainState, type EventView} from "../src/shared/types.ts";
 import {fakeD1} from "./d1.ts";
 
@@ -699,4 +699,27 @@ test("photos of answers: staff only, one for every question with that answer, wi
   await x.call("staff/face", {label, photo: ""}, boss);
   assert.deepEqual(await faces(x.db), {});
   assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM photos").first<{n: number}>())!.n, 0);
+});
+
+test("the election questions open together, once, and also when the owner asked for it", async () => {
+  const x = await app(), boss = await x.boss;
+  assert.equal((await x.call("staff/election", {})).status, 401);
+  await x.call("staff/create", {title: "Will the 2027 presidential election go to a run-off?", rules: RULES, source: "INEC", category: "Politics", closesAt: now() + 9999}, boss);
+  await x.db.prepare("INSERT INTO settings VALUES('open','election')").run();
+  const cron = () => (site as unknown as {scheduled: (c: object, e: Env) => Promise<void>}).scheduled({scheduledTime: Date.now()}, x.env);
+  await cron();
+  const h = (await x.call("home")).events as EventView[];
+  assert.equal(h.length, ELECTION.length);
+  for (const q of ELECTION.filter((q) => !/run-off/.test(q.title))) {
+    const e = h.find((y) => y.title === q.title)!;
+    assert.deepEqual(e.markets.map((m) => m.label), q.answers.length ? q.answers : [""], q.title);
+    assert.ok(Math.abs(e.markets.reduce((a, m) => a + m.p, 0) - (q.answers.length ? 1 : 0.5)) < 0.01, q.title);
+    assert.deepEqual([e.closesAt, e.due], [q.closesAt, q.due]);
+  }
+  assert.equal(h[0]!.title, ELECTION[0]!.title);
+  assert.equal((await x.db.prepare("SELECT COUNT(*) n FROM markets WHERE id NOT IN (SELECT market_id FROM prices)").first<{n: number}>())!.n, 0);
+  for (const p of PHOTOS) assert.ok((await faces(x.db))[p.label] && existsSync(`public${p.image}`), p.label);
+  await cron();
+  assert.equal((await x.call("staff/election", {}, boss)).made, 0);
+  assert.equal((await x.call("home")).events.length, ELECTION.length);
 });

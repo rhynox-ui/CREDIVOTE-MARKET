@@ -26,3 +26,10 @@ export const ELECTION: Ready[] = [
   {...guber, title: "Will a woman be elected governor in the 2027 general election?", icon: "👩‍⚖️", answers: [], rules: "Yes if INEC officially declares and returns a woman as governor of any of the 28 states that elect a governor in the 2027 general election, within 45 days after voting day. A woman elected as deputy governor doesn't count. Later reruns and court cases don't change the result.", source: INEC, keywords: "female governor, woman governor, governorship"},
   ...GOVERNORS.map((s): Ready => ({...guber, ...governorQuestion(s)})),
 ].map((q) => (/by 20 January/.test(q.title) ? q : {...q, rules: `${q.rules} ${MOVED}`}));
+
+/** Free photos from Wikimedia Commons, cropped. */
+export const PHOTOS = [
+  {label: "bola tinubu (apc)", image: "/faces/tinubu.webp", credit: "Nosa Asemota (CC BY-SA 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Bola_Tinubu_portrait_(cropped).jpg"},
+  {label: "atiku abubakar (adc)", image: "/faces/atiku.webp", credit: "Etauso (CC0)", link: "https://commons.wikimedia.org/wiki/File:Atiku_Abubakar_2023.jpg"},
+  {label: "peter obi (ndc)", image: "/faces/obi.webp", credit: "Dgr8Josh (CC BY 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:H.E._Peter_Obi_(cropped).jpg"},
+];
