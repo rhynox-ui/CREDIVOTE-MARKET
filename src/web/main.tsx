@@ -43,4 +43,6 @@ function Root() {
     {msg && <p className={`toast ${msg.bad ? "bad" : ""}`} role="status">{msg.t}</p>}
   </Ctx.Provider>;
 }
-createRoot(document.getElementById("root")!).render(<Root />);
+// Accounts are kept per address, so everyone uses the one without www.
+if (location.hostname.startsWith("www.")) location.replace(location.href.replace("://www.", "://"));
+else createRoot(document.getElementById("root")!).render(<Root />);
