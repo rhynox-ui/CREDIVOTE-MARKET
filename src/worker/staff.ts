@@ -1,0 +1,157 @@
+// The private side: who may create questions, who approves results, and the dev page.
+import {getAddress, isAddress, verifyMessage, type Hex} from "viem";
+import {CATEGORIES, NO, VOID, YES, type Category, type Staff} from "../shared/types.ts";
+import {Bad, DEFAULTS, now, random, settings, sha, type Env, type Settings} from "./db.ts";
+import {settle} from "./points.ts";
+
+const owners = (env: Env) => (env.OWNER_WALLET ?? "").split(/[\s,]+/).filter((a) => isAddress(a, {strict: false})).map((a) => getAddress(a));
+export const loginText = (host: string, address: string, nonce: string) => `Credivote Market staff sign-in\n\nSite: ${host}\nWallet: ${address}\nCode: ${nonce}\n\nThis only proves the wallet is yours. It costs nothing and moves nothing.`;
+
+export async function nonce(db: D1Database) {
+  const n = random(), t = now();
+  await db.batch([db.prepare("DELETE FROM nonces WHERE ends<?").bind(t), db.prepare("DELETE FROM sessions WHERE ends<?").bind(t), db.prepare("INSERT INTO nonces VALUES(?,?)").bind(n, t + 600)]);
+  return {nonce: n};
+}
+
+export async function login(env: Env, host: string, b: {address?: string; nonce?: string; signature?: string}) {
+  const address = isAddress(b.address ?? "", {strict: false}) ? getAddress(b.address!) : null;
+  if (!address || typeof b.nonce !== "string" || typeof b.signature !== "string") throw new Bad("Sign-in failed. Try again.");
+  const used = await env.DB.prepare("DELETE FROM nonces WHERE nonce=? AND ends>?").bind(b.nonce, now()).run();
+  if (!used.meta.changes) throw new Bad("That sign-in ran out of time. Try again.");
+  const good = await verifyMessage({address, message: loginText(host, address, b.nonce), signature: b.signature as Hex}).catch(() => false);
+  if (!good) throw new Bad("The signature doesn't match this wallet.", 403);
+  const who = await role(env, address);
+  if (!who) throw new Bad("This wallet is not on the staff list.", 403);
+  const token = random();
+  await env.DB.prepare("INSERT INTO sessions VALUES(?,?,?)").bind(await sha(token), address, now() + 12 * 3600).run();
+  return {token, staff: who};
+}
+
+async function role(env: Env, address: string): Promise<Staff | null> {
+  if (owners(env).includes(address as Hex)) return {address, name: "Owner", owner: true, creator: true, approver: true};
+  const r = await env.DB.prepare("SELECT name, creator, approver FROM staff WHERE address=?").bind(address).first<{name: string; creator: number; approver: number}>();
+  return r && (r.creator || r.approver) ? {address, name: r.name, owner: false, creator: !!r.creator, approver: !!r.approver} : null;
+}
+
+/** The role is read again on every request, so removing someone works at once. */
+export async function staff(env: Env, token: string | null, need?: "owner" | "creator" | "approver"): Promise<Staff> {
+  const s = token ? await env.DB.prepare("SELECT address FROM sessions WHERE token=? AND ends>?").bind(await sha(token), now()).first<{address: string}>() : null;
+  const who = s && await role(env, s.address);
+  if (!who) throw new Bad("Sign in with a staff wallet.", 401);
+  if (need && !who[need]) throw new Bad("Your wallet is not allowed to do this.", 403);
+  return who;
+}
+export const note = (db: D1Database, who: Staff, what: string) => db.prepare("INSERT INTO log(address,what,at) VALUES(?,?,?)").bind(who.address, what.slice(0, 300), now());
+
+const str = (v: unknown, min: number, max: number, what: string) => {
+  const s = String(v ?? "").replace(/\r/g, "").trim();
+  if (s.length < min || s.length > max) throw new Bad(`${what}: write ${min} to ${max} characters.`);
+  return s;
+};
+
+export async function createEvent(db: D1Database, who: Staff, b: Record<string, unknown>) {
+  const title = str(b.title, 10, 140, "Question"), rules = str(b.rules, 40, 3000, "Rules"), source = str(b.source, 3, 200, "Where the result comes from");
+  const category = b.category as Category, closes = Number(b.closesAt), t = now();
+  if (!CATEGORIES.includes(category)) throw new Bad("Pick a category.");
+  if (!Number.isSafeInteger(closes) || closes < t + 600 || closes > t + 3 * 365 * 86400) throw new Bad("Pick a closing time at least 10 minutes from now.");
+  const labels = (Array.isArray(b.answers) ? b.answers : []).map((x) => String(x).trim()).filter(Boolean);
+  if (labels.length === 1 || labels.length > 20 || labels.some((l) => l.length > 60) || new Set(labels.map((l) => l.toLowerCase())).size !== labels.length) throw new Bad("Write 2 to 20 different answers, or none for a Yes or No question.");
+  const seed = Math.round(Number((await settings(db)).seed) * 1e6), multi = labels.length > 0;
+  // With several answers each starts at an equal chance instead of 50%.
+  const p = multi ? 1 / labels.length : 0.5;
+  const y = Math.round(seed * Math.sqrt((1 - p) / p)), n = Math.round(seed * Math.sqrt(p / (1 - p)));
+  const e = await db.prepare("INSERT INTO events(title,category,icon,rules,source,closes_at,multi,keywords,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id")
+    .bind(title, category, String(b.icon ?? "").trim().slice(0, 8), rules, source, closes, +multi, String(b.keywords ?? "").slice(0, 400), who.address, t).first<{id: number}>();
+  await db.batch([
+    ...(multi ? labels : [""]).map((l) => db.prepare("INSERT INTO markets(event_id,label,y,n) VALUES(?,?,?,?)").bind(e!.id, l, y, n)),
+    db.prepare("INSERT INTO prices(market_id,real,at,p) SELECT id,0,?,n*1.0/(y+n) FROM markets WHERE event_id=?").bind(t, e!.id),
+    note(db, who, `Opened: ${title}`),
+  ]);
+  return {id: e!.id};
+}
+
+/** Only things that don't change what people traded on. */
+export async function editEvent(db: D1Database, who: Staff, id: number, b: Record<string, unknown>) {
+  const e = await db.prepare("SELECT title, closes_at, (SELECT COUNT(*) FROM markets WHERE event_id=events.id AND chain_no IS NOT NULL) chain FROM events WHERE id=?").bind(id).first<{title: string; closes_at: number; chain: number}>();
+  if (!e) throw new Bad("Question not found.", 404);
+  const q: D1PreparedStatement[] = [];
+  if (typeof b.featured === "boolean") q.push(db.prepare("UPDATE events SET featured=? WHERE id=?").bind(+b.featured, id));
+  if (typeof b.hidden === "boolean") q.push(db.prepare("UPDATE events SET hidden=? WHERE id=?").bind(+b.hidden, id));
+  if (typeof b.keywords === "string") q.push(db.prepare("UPDATE events SET keywords=? WHERE id=?").bind(b.keywords.slice(0, 400), id));
+  if (b.close === true) {
+    if (e.chain) throw new Bad("This one is open in USDC. Close it on Base and the points side follows.");
+    q.push(db.prepare("UPDATE events SET closes_at=MIN(closes_at,?) WHERE id=?").bind(now(), id));
+  }
+  if (!q.length) throw new Bad("Nothing to change.");
+  await db.batch([...q, note(db, who, `Changed ${JSON.stringify(b).slice(0, 80)}: ${e.title}`)]);
+}
+
+/** answer: "yes", "no", "void", or the id of the winning answer. */
+export async function vote(db: D1Database, who: Staff, id: number, answer: string) {
+  const e = await db.prepare("SELECT title, closes_at, multi, done FROM events WHERE id=?").bind(id).first<{title: string; closes_at: number; multi: number; done: number}>();
+  const {results: ms} = await db.prepare("SELECT id, chain_no FROM markets WHERE event_id=?").bind(id).all<{id: number; chain_no: number | null}>();
+  if (!e || !ms.length) throw new Bad("Question not found.", 404);
+  if (e.done) throw new Bad("This question already has a result.");
+  if (e.closes_at > now()) throw new Bad("Close the question first.");
+  if (ms.some((m) => m.chain_no !== null)) throw new Bad("This one is decided on Base. The points side copies that result.");
+  const allowed = e.multi ? [...ms.map((m) => String(m.id)), "void"] : ["yes", "no", "void"];
+  if (!allowed.includes(answer)) throw new Bad("Choose a result.");
+  await db.batch([db.prepare("INSERT INTO votes VALUES(?,?,?,?) ON CONFLICT(event_id,address) DO UPDATE SET answer=excluded.answer, at=excluded.at").bind(id, who.address, answer, now()), note(db, who, `Voted ${answer}: ${e.title}`)]);
+  const {results: votes} = await db.prepare("SELECT address FROM votes WHERE event_id=? AND answer=?").bind(id, answer).all<{address: string}>();
+  const need = Math.max(1, Number((await settings(db)).approvals));
+  if (votes.length < need) return {decided: false, votes: votes.length, need};
+  for (const m of ms) await settle(db, m.id, answer === "void" ? VOID : e.multi ? (String(m.id) === answer ? YES : NO) : answer === "yes" ? YES : NO);
+  await db.prepare("UPDATE events SET done=1 WHERE id=?").bind(id).run();
+  return {decided: true, votes: votes.length, need};
+}
+
+const RULE: Partial<Record<keyof Settings, (v: string) => boolean>> = {
+  real: (v) => /^[01]$/.test(v), paused: (v) => /^[01]$/.test(v), chainId: (v) => v === "8453" || v === "84532",
+  contract: (v) => v === "" || isAddress(v, {strict: false}), approvals: (v) => /^[1-5]$/.test(v),
+  start: (v) => +v >= 1 && +v <= 1e6, daily: (v) => +v >= 0 && +v <= 1e5, seed: (v) => +v >= 10 && +v <= 1e7,
+};
+export async function setSettings(db: D1Database, who: Staff, b: Record<string, unknown>) {
+  const entries = Object.entries(b).map(([k, v]) => [k, String(v).trim()] as [keyof Settings, string]);
+  const cur = await settings(db);
+  for (const [k, v] of entries) {
+    const good = k in DEFAULTS && (k.startsWith("fee.") ? /^\d{1,4}$/.test(v) && +v <= 1000 : RULE[k]!(v));
+    if (!good) throw new Bad(`Check the value for ${k}.`);
+  }
+  const next = {...cur, ...Object.fromEntries(entries)};
+  if (next.contract !== cur.contract || next.chainId !== cur.chainId) {
+    const n = await db.prepare("SELECT COUNT(*) n FROM markets WHERE chain_no IS NOT NULL").first<{n: number}>();
+    if (n?.n) throw new Bad("Questions are already open on this contract, so it can't be swapped.");
+  }
+  if (next.real === "1" && !next.contract) throw new Bad("Deploy the contract first.");
+  if (entries.length) await db.batch([...entries.map(([k, v]) => db.prepare("INSERT INTO settings VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v").bind(k, v)), note(db, who, `Settings: ${entries.map((e) => e.join("=")).join(", ")}`)]);
+}
+
+export async function setPerson(db: D1Database, who: Staff, b: Record<string, unknown>) {
+  if (!isAddress(String(b.address ?? ""), {strict: false})) throw new Bad("Paste a wallet address (0x...).");
+  const address = getAddress(String(b.address)), name = str(b.name, 1, 40, "Name");
+  await db.batch([
+    db.prepare("INSERT INTO staff VALUES(?,?,?,?) ON CONFLICT(address) DO UPDATE SET name=excluded.name, creator=excluded.creator, approver=excluded.approver").bind(address, name, +!!b.creator, +!!b.approver),
+    ...(b.approver ? [] : [db.prepare("DELETE FROM votes WHERE address=? AND event_id IN (SELECT id FROM events WHERE done=0)").bind(address)]),
+    note(db, who, `Staff ${name} ${address}: creator ${!!b.creator}, approver ${!!b.approver}`),
+  ]);
+}
+
+export async function stats(db: D1Database) {
+  const t = now(), from = t - 14 * 86400;
+  const [a, days, joins, cats, top, people, log] = await db.batch([
+    db.prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM users WHERE created_at>?1-86400) newToday, (SELECT COUNT(DISTINCT user_id) FROM trades WHERE at>?1-86400) active1, (SELECT COUNT(DISTINCT user_id) FROM trades WHERE at>?1-604800) active7,
+      (SELECT COUNT(*) FROM trades) trades, (SELECT COALESCE(SUM(vol),0) FROM markets) volume, (SELECT COUNT(*) FROM events WHERE done=0 AND closes_at>?1) open, (SELECT COUNT(*) FROM events WHERE done=0 AND closes_at<=?1) waiting, (SELECT COUNT(*) FROM events WHERE done=1) done,
+      (SELECT COALESCE(SUM(json_extract(chain,'$.volume')),0) FROM markets) cVolume, (SELECT COALESCE(SUM(json_extract(chain,'$.fees')),0) FROM markets) cFees, (SELECT COALESCE(SUM(json_extract(chain,'$.held')),0) FROM markets) cHeld, (SELECT COUNT(*) FROM markets WHERE chain_no IS NOT NULL) cMarkets`).bind(t),
+    db.prepare("SELECT (at+3600)/86400 d, COUNT(*) trades, SUM(amount) volume, COUNT(DISTINCT user_id) people FROM trades WHERE at>? GROUP BY d").bind(from),
+    db.prepare("SELECT (created_at+3600)/86400 d, COUNT(*) n FROM users WHERE created_at>? GROUP BY d").bind(from),
+    db.prepare("SELECT e.category, COUNT(DISTINCT e.id) questions, SUM(m.vol) volume, SUM(COALESCE(json_extract(m.chain,'$.volume'),0)) cVolume, SUM(COALESCE(json_extract(m.chain,'$.fees'),0)) cFees FROM events e JOIN markets m ON m.event_id=e.id GROUP BY e.category ORDER BY volume DESC"),
+    db.prepare("SELECT e.id, e.title, SUM(m.vol) volume, SUM(COALESCE(json_extract(m.chain,'$.volume'),0)) cVolume, SUM(COALESCE(json_extract(m.chain,'$.fees'),0)) cFees FROM events e JOIN markets m ON m.event_id=e.id GROUP BY e.id ORDER BY cVolume DESC, volume DESC LIMIT 10"),
+    db.prepare("SELECT address, name, creator, approver FROM staff ORDER BY name"),
+    db.prepare("SELECT address, what, at FROM log ORDER BY id DESC LIMIT 40"),
+  ]);
+  const by = new Map((days!.results as {d: number; trades: number; volume: number; people: number}[]).map((r) => [r.d, r]));
+  const jb = new Map((joins!.results as {d: number; n: number}[]).map((r) => [r.d, r.n]));
+  const last = Math.floor((t + 3600) / 86400);
+  const series = Array.from({length: 14}, (_, i) => last - 13 + i).map((d) => ({day: d * 86400, trades: by.get(d)?.trades ?? 0, volume: by.get(d)?.volume ?? 0, people: by.get(d)?.people ?? 0, joined: jb.get(d) ?? 0}));
+  return {total: a!.results[0], series, categories: cats!.results, top: top!.results, people: people!.results, log: log!.results, settings: await settings(db)};
+}

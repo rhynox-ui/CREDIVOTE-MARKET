@@ -1,0 +1,306 @@
+import {expect} from "chai";
+import {ethers} from "hardhat";
+import {time, loadFixture} from "@nomicfoundation/hardhat-network-helpers";
+
+const U = (n: number) => BigInt(Math.round(n * 1e6));
+const REF = ethers.id("question");
+const FAR = 2n ** 60n;
+const DAY = 86400;
+
+async function setup() {
+  const [owner, treasury, a1, a2, a3, ann, ben, stranger, late] = await ethers.getSigners();
+  const usdc = await (await ethers.getContractFactory("TestUSDC")).deploy();
+  const M = await ethers.getContractFactory("CredivoteMarket");
+  const m = await M.deploy(usdc, owner, treasury, [a1, a2, a3], U(1_000_000), U(50));
+  for (const s of [owner, ann, ben, stranger]) {
+    await usdc.mint(s, U(500_000));
+    await usdc.connect(s).approve(m, ethers.MaxUint256);
+  }
+  const close = (await time.latest()) + 10 * DAY;
+  await m.create([{ref: REF, closeTime: close, feeRate: 400, seed: U(1000), start: 5000}]);
+  const info = async (id = 0) => (await m.getMarkets([id])).list[0];
+  return {owner, treasury, a1, a2, a3, ann, ben, stranger, late, usdc, m, M, close, info};
+}
+const decided = async (x: Awaited<ReturnType<typeof setup>>, r: number) => {
+  await time.increaseTo(x.close);
+  await x.m.connect(x.a1).vote([0], [r]);
+  await x.m.connect(x.a2).vote([0], [r]);
+};
+
+describe("CredivoteMarket", () => {
+  it("only listed wallets can open a question", async () => {
+    const x = await loadFixture(setup);
+    const n = {ref: REF, closeTime: x.close, feeRate: 400, seed: U(10), start: 5000};
+    await expect(x.m.connect(x.ann).create([n])).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    await x.m.setCreator(x.ann, true);
+    await x.m.connect(x.ann).create([n, n]);
+    expect(await x.m.count()).to.equal(3);
+    await x.m.setCreator(x.ann, false);
+    await expect(x.m.connect(x.ann).create([n])).to.be.revertedWithCustomError(x.m, "NotAllowed");
+  });
+
+  it("refuses bad questions: past closing, fee over 10%, no seed, over the cap", async () => {
+    const {m, close} = await loadFixture(setup);
+    const n = {ref: REF, closeTime: close, feeRate: 400, seed: U(10), start: 5000};
+    for (const bad of [{...n, closeTime: 1}, {...n, feeRate: 1001}, {...n, seed: 0n}, {...n, ref: ethers.ZeroHash}, {...n, start: 99}, {...n, start: 9901}])
+      await expect(m.create([bad])).to.be.revertedWithCustomError(m, "BadInput");
+    await expect(m.create([{...n, seed: U(1_000_001)}])).to.be.revertedWithCustomError(m, "OverCap");
+    await expect(m.create([])).to.be.revertedWithCustomError(m, "BadInput");
+  });
+
+  it("opens at the chance the creator picks, and the creator keeps the left over shares", async () => {
+    const {m, owner, close, info} = await loadFixture(setup);
+    await m.create([2000, 7500].map((start) => ({ref: REF, closeTime: close, feeRate: 400, seed: U(100), start})));
+    for (const [id, p] of [[1, 0.2], [2, 0.75]] as const) {
+      const i = await info(id), [[y, n]] = await m.getShares(owner, [id]);
+      expect(Number(i.no) / Number(i.yes + i.no)).to.be.closeTo(p, 1e-6);
+      expect([i.yes + y, i.no + n]).to.deep.equal([U(100), U(100)]);
+    }
+  });
+
+  it("the fee is shares x rate x price x (1 - price), and it is the only fee", async () => {
+    const {m, ann, info} = await loadFixture(setup);
+    await m.connect(ann).buy(0, true, U(100), 0, FAR);
+    const [[[yes]]] = [await m.getShares(ann, [0])];
+    const i = await info();
+    const shares = Number(yes), p = 100e6 / shares;
+    expect(Number(i.fees)).to.be.closeTo(shares * 0.04 * p * (1 - p), 40_000);
+    expect(i.volume).to.equal(U(100));
+    expect(await m.feesReady()).to.equal(i.fees);
+    // 100 USDC at about 52 cents: a little under 2 USDC
+    expect(Number(i.fees) / 1e6).to.be.within(1.7, 2);
+  });
+
+  it("buying raises the price, and buying then selling never makes money", async () => {
+    const {m, usdc, ann, info} = await loadFixture(setup);
+    const before = await usdc.balanceOf(ann);
+    await m.connect(ann).buy(0, true, U(300), 0, FAR);
+    const i = await info();
+    expect(i.no > i.yes).to.equal(true);
+    const [[yes]] = await m.getShares(ann, [0]);
+    await m.connect(ann).sell(0, true, yes, 0, FAR);
+    expect(await usdc.balanceOf(ann)).to.be.lessThan(before);
+    expect((await m.getShares(ann, [0]))[0][0]).to.equal(0);
+  });
+
+  it("the quote is exactly what the trade gives", async () => {
+    const {m, usdc, ann} = await loadFixture(setup);
+    const q = await m.quoteBuy(0, false, U(75));
+    await m.connect(ann).buy(0, false, U(75), q.shares, FAR);
+    expect((await m.getShares(ann, [0]))[0][1]).to.equal(q.shares);
+    const s = await m.quoteSell(0, false, q.shares / 2n);
+    await expect(m.connect(ann).sell(0, false, q.shares / 2n, s.amount, FAR)).to.changeTokenBalance(usdc, ann, s.amount);
+  });
+
+  it("protects the price, the deadline, the closing time and other people's shares", async () => {
+    const x = await loadFixture(setup);
+    const {m, ann, ben, close} = x;
+    const q = await m.quoteBuy(0, true, U(10));
+    await expect(m.connect(ann).buy(0, true, U(10), q.shares + 1n, FAR)).to.be.revertedWithCustomError(m, "Slippage");
+    await expect(m.connect(ann).buy(0, true, U(10), 0, 1)).to.be.revertedWithCustomError(m, "Expired");
+    await m.connect(ann).buy(0, true, U(10), 0, FAR);
+    await expect(m.connect(ben).sell(0, true, 1, 0, FAR)).to.be.revertedWithCustomError(m, "Nothing");
+    await time.increaseTo(close);
+    await expect(m.connect(ann).buy(0, true, U(10), 0, FAR)).to.be.revertedWithCustomError(m, "Closed");
+    await expect(m.connect(ann).sell(0, true, 1, 0, FAR)).to.be.revertedWithCustomError(m, "Closed");
+  });
+
+  it("one approver is not enough; two agree, 24 hours pass, then winners are paid 1 USDC a share", async () => {
+    const x = await loadFixture(setup);
+    const {m, usdc, ann, ben, a1, a2, owner, close} = x;
+    await m.connect(ann).buy(0, true, U(100), 0, FAR);
+    await m.connect(ben).buy(0, false, U(60), 0, FAR);
+    await expect(m.connect(a1).vote([0], [1])).to.be.revertedWithCustomError(m, "NotClosed");
+    await time.increaseTo(close);
+    await expect(m.vote([0], [1])).to.be.revertedWithCustomError(m, "NotAllowed"); // the owner can't decide
+    await m.connect(a1).vote([0], [1]);
+    await m.connect(a1).vote([0], [1]); // voting twice counts once
+    expect((await x.info()).proposed).to.equal(0);
+    await m.connect(a2).vote([0], [1]);
+    await expect(m.connect(ann).claim([0])).to.be.revertedWithCustomError(m, "NotFinal");
+    await time.increase(DAY);
+    const [[yes]] = await m.getShares(ann, [0]);
+    await expect(m.connect(ann).claim([0])).to.changeTokenBalance(usdc, ann, yes);
+    await expect(m.connect(ann).claim([0])).to.be.revertedWithCustomError(m, "Nothing");
+    await expect(m.connect(ben).claim([0])).to.be.revertedWithCustomError(m, "Nothing");
+    const pool = (await x.info()).yes;
+    await expect(m.connect(ben).returnSeed(0)).to.changeTokenBalance(usdc, owner, pool);
+    await expect(m.returnSeed(0)).to.be.revertedWithCustomError(m, "Nothing");
+    await m.sendFees();
+    expect(await usdc.balanceOf(m)).to.equal(0); // everything is accounted for
+  });
+
+  it("an approver can change their mind before the result is set", async () => {
+    const {m, a1, a2, a3, close, info} = await loadFixture(setup);
+    await time.increaseTo(close);
+    await m.connect(a1).vote([0], [1]);
+    await m.connect(a1).vote([0], [2]);
+    await m.connect(a2).vote([0], [1]);
+    expect((await info()).proposed).to.equal(0);
+    await m.connect(a3).vote([0], [2]);
+    expect((await info()).proposed).to.equal(2);
+    await expect(m.connect(a1).vote([0], [1])).to.be.revertedWithCustomError(m, "AlreadyDecided");
+  });
+
+  it("objection that is right: result changes, deposit comes back", async () => {
+    const x = await loadFixture(setup);
+    const {m, usdc, ann, a1, a2, a3} = x;
+    await decided(x, 1);
+    await expect(m.connect(ann).object(0)).to.changeTokenBalance(usdc, ann, -U(50));
+    await expect(m.connect(ann).object(0)).to.be.reverted;
+    await m.connect(a3).vote([0], [2]);
+    await m.connect(a2).vote([0], [2]);
+    expect(await m.finalResult(0)).to.equal(2);
+    await expect(m.connect(ann).takeRefund()).to.changeTokenBalance(usdc, ann, U(50));
+    await expect(m.connect(a1).object(0)).to.be.revertedWithCustomError(m, "AlreadyDecided");
+  });
+
+  it("objection that is wrong: deposit becomes a fee", async () => {
+    const x = await loadFixture(setup);
+    await decided(x, 1);
+    await x.m.connect(x.ann).object(0);
+    const fees = await x.m.feesReady();
+    await x.m.connect(x.a1).vote([0], [1]);
+    await x.m.connect(x.a2).vote([0], [1]);
+    expect(await x.m.feesReady()).to.equal(fees + U(50));
+    await expect(x.m.connect(x.ann).takeRefund()).to.be.revertedWithCustomError(x.m, "Nothing");
+  });
+
+  it("no objection after 24 hours", async () => {
+    const x = await loadFixture(setup);
+    await decided(x, 1);
+    await time.increase(DAY);
+    await expect(x.m.connect(x.ann).object(0)).to.be.revertedWithCustomError(x.m, "Expired");
+  });
+
+  it("void pays 0.50 a share", async () => {
+    const x = await loadFixture(setup);
+    await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
+    const [[yes]] = await x.m.getShares(x.ann, [0]);
+    await decided(x, 3);
+    await time.increase(DAY);
+    await expect(x.m.connect(x.ann).claim([0])).to.changeTokenBalance(x.usdc, x.ann, yes / 2n);
+    await x.m.returnSeed(0);
+  });
+
+  it("money never gets stuck: after 30 days without a result anyone can void", async () => {
+    const x = await loadFixture(setup);
+    await x.m.connect(x.ann).buy(0, false, U(100), 0, FAR);
+    await time.increaseTo(x.close + 29 * DAY);
+    await expect(x.m.connect(x.stranger).voidStuck(0)).to.be.revertedWithCustomError(x.m, "NotClosed");
+    await time.increaseTo(x.close + 30 * DAY);
+    await x.m.connect(x.stranger).voidStuck(0);
+    await x.m.connect(x.ann).claim([0]);
+    await expect(x.m.voidStuck(0)).to.be.revertedWithCustomError(x.m, "AlreadyDecided");
+  });
+
+  it("an open objection gets its deposit back when the question is voided", async () => {
+    const x = await loadFixture(setup);
+    await decided(x, 1);
+    await x.m.connect(x.ann).object(0);
+    await time.increaseTo(x.close + 30 * DAY);
+    await x.m.voidStuck(0);
+    await expect(x.m.connect(x.ann).takeRefund()).to.changeTokenBalance(x.usdc, x.ann, U(50));
+  });
+
+  it("a wallet USDC blocks can't stop a result", async () => {
+    const x = await loadFixture(setup);
+    await decided(x, 1);
+    await x.m.connect(x.ann).object(0);
+    await x.usdc.setBlocked(x.ann, true);
+    await x.m.connect(x.a1).vote([0], [2]);
+    await x.m.connect(x.a2).vote([0], [2]);
+    expect(await x.m.finalResult(0)).to.equal(2);
+  });
+
+  it("a new approver waits 48 hours; a removed one can't vote", async () => {
+    const x = await loadFixture(setup);
+    await time.increaseTo(x.close);
+    await x.m.setApprover(x.late, true);
+    await expect(x.m.connect(x.late).vote([0], [1])).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    await time.increase(2 * DAY);
+    await x.m.connect(x.late).vote([0], [1]);
+    await x.m.setApprover(x.a1, false);
+    await expect(x.m.connect(x.a1).vote([0], [1])).to.be.revertedWithCustomError(x.m, "NotAllowed");
+  });
+
+  it("pause stops buying and new questions; selling and claiming still work", async () => {
+    const x = await loadFixture(setup);
+    await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
+    await x.m.setPaused(true);
+    await expect(x.m.connect(x.ann).buy(0, true, U(1), 0, FAR)).to.be.revertedWithCustomError(x.m, "IsPaused");
+    await expect(x.m.create([{ref: REF, closeTime: x.close, feeRate: 0, seed: U(1), start: 5000}])).to.be.revertedWithCustomError(x.m, "IsPaused");
+    await x.m.connect(x.ann).sell(0, true, U(10), 0, FAR);
+    await decided(x, 1);
+    await time.increase(DAY);
+    await x.m.connect(x.ann).claim([0]);
+  });
+
+  it("the cap limits what one question can hold", async () => {
+    const x = await loadFixture(setup);
+    await x.m.setLimits(U(1050), U(50));
+    await expect(x.m.connect(x.ann).buy(0, true, U(100), 0, FAR)).to.be.revertedWithCustomError(x.m, "OverCap");
+    await x.m.connect(x.ann).buy(0, true, U(50), 0, FAR);
+  });
+
+  it("closing early: only the creator or owner, never twice", async () => {
+    const x = await loadFixture(setup);
+    await expect(x.m.connect(x.ann).closeEarly([0])).to.be.revertedWithCustomError(x.m, "NotAllowed");
+    await x.m.closeEarly([0]);
+    await expect(x.m.connect(x.ann).buy(0, true, U(1), 0, FAR)).to.be.revertedWithCustomError(x.m, "Closed");
+    await expect(x.m.closeEarly([0])).to.be.revertedWithCustomError(x.m, "Closed");
+  });
+
+  it("every control is owner only, and fees only go to the treasury", async () => {
+    const x = await loadFixture(setup);
+    const s = x.m.connect(x.stranger);
+    for (const call of [() => s.setCreator(x.ann, true), () => s.setApprover(x.ann, true), () => s.setTreasury(x.ann), () => s.setPaused(true), () => s.setLimits(1, 1)])
+      await expect(call()).to.be.revertedWithCustomError(x.m, "OwnableUnauthorizedAccount");
+    await expect(x.m.renounceOwnership()).to.be.reverted;
+    await x.m.connect(x.ann).buy(0, true, U(100), 0, FAR);
+    await expect(s.sendFees()).to.changeTokenBalance(x.usdc, x.treasury, await x.m.feesReady());
+  });
+
+  it("needs two different approvers to be deployed", async () => {
+    const x = await loadFixture(setup);
+    await expect(x.M.deploy(x.usdc, x.owner, x.treasury, [x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+    await expect(x.M.deploy(x.usdc, x.owner, x.treasury, [x.a1, x.a1], 1, 1)).to.be.revertedWithCustomError(x.m, "BadInput");
+  });
+
+  for (const seed of [1, 2, 3, 4, 5, 6]) it(`random trading #${seed}: the contract always holds exactly what it owes, for every result`, async () => {
+    const x = await loadFixture(setup);
+    let r = seed * 7919;
+    const rnd = (n: number) => (r = (r * 1103515245 + 12345) % 2147483648) % n;
+    await x.m.create([{ref: REF, closeTime: x.close, feeRate: [0, 400, 700, 1000][seed % 4], seed: U(1 + rnd(50)), start: [100, 2000, 5000, 7300, 9900][seed % 5]}]);
+    const people = [x.ann, x.ben, x.stranger, x.owner];
+    for (let i = 0; i < 60; i++) {
+      const p = people[rnd(4)], id = rnd(2), yes = rnd(2) === 0;
+      if (rnd(3) > 0) await x.m.connect(p).buy(id, yes, BigInt(1 + rnd([50, 5_000, 90_000_000, 900_000_000][rnd(4)])), 0, FAR).catch(ok);
+      else {
+        const held = (await x.m.getShares(p, [id]))[0][yes ? 0 : 1];
+        if (held > 0n) await x.m.connect(p).sell(id, yes, rnd(2) ? held : held / BigInt(1 + rnd(9)) || 1n, 0, FAR).catch(ok);
+      }
+      for (const k of [0, 1]) {
+        const s = await x.info(k);
+        let yesAll = s.yes, noAll = s.no;
+        for (const q of people) { const [[a, b]] = await x.m.getShares(q, [k]); yesAll += a; noAll += b; }
+        expect(yesAll).to.equal(s.sets);
+        expect(noAll).to.equal(s.sets);
+        expect(s.yes > 0n && s.no > 0n).to.equal(true);
+      }
+      expect(await x.usdc.balanceOf(x.m)).to.equal((await x.info(0)).sets + (await x.info(1)).sets + (await x.m.feesReady()));
+    }
+    await time.increaseTo(x.close);
+    const res = [1 + (seed % 3), 1 + ((seed + 1) % 3)];
+    await x.m.connect(x.a1).vote([0, 1], res);
+    await x.m.connect(x.a3).vote([0, 1], res);
+    await time.increase(DAY);
+    for (const p of people) await x.m.connect(p).claim([0, 1]).catch(ok);
+    await x.m.returnSeed(0);
+    await x.m.returnSeed(1);
+    if (await x.m.feesReady()) await x.m.sendFees();
+    expect(await x.usdc.balanceOf(x.m)).to.be.lessThan(10n); // only rounding dust
+  });
+});
+// Tiny trades may round to nothing; anything else is a real failure.
+const ok = (e: Error) => { if (!/Slippage|Nothing/.test(e.message)) throw e; };

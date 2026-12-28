@@ -1,0 +1,155 @@
+// Private: only wallets on the staff list get past sign-in, and the server checks every action again.
+import {useState, type ReactNode} from "react";
+import {CATEGORIES, FEE_RATES, type Category, type EventView} from "../shared/types.ts";
+import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
+import {isOpen, Link, RESULT, useApp, useBusy, useLoad} from "./ui.tsx";
+import {chainName, deploy, openOnBase, read, scan, sign, usdcOf, write} from "./wallet.ts";
+
+const loginText = (address: string, nonce: string) => `Credivote Market staff sign-in\n\nSite: ${location.host}\nWallet: ${address}\nCode: ${nonce}\n\nThis only proves the wallet is yours. It costs nothing and moves nothing.`;
+
+export default function Staff() {
+  const {wallet, ask} = useApp(), [busy, run] = useBusy(), [tab, setTab] = useState("create"), desk = useLoad(() => api<Desk>("staff/desk"), [], 60_000);
+  if (!desk.d) return <><h1>Staff</h1><p className="sub">Only for wallets the owner has added.</p>
+    {wallet ? <button className="btn main" disabled={!!busy} onClick={() => run("Check your wallet…", async () => { const {nonce} = await api<{nonce: string}>("staff/nonce", {}); const signature = await sign(loginText(wallet, nonce)); store.set("cv.staff", (await api<{token: string}>("staff/login", {address: wallet, nonce, signature})).token); await desk.load(); })}>{busy || `Sign in with ${short(wallet)}`}</button> : <button className="btn main" onClick={() => ask("wallet")}>Connect wallet</button>}
+    <p className="mute">Signing in only proves the wallet is yours. It is free and moves nothing.</p></>;
+  const d = desk.d, s = d.staff, waiting = d.events.filter((e) => !e.done && !isOpen(e)).length;
+  const tabs = [s.creator && ["create", "Create"], s.creator && ["questions", "Questions"], (s.approver || s.creator) && ["results", `Results${waiting ? ` (${waiting})` : ""}`], s.creator && ["news", "News"], s.owner && ["dev", "Dev"]].filter(Boolean) as [string, string][];
+  const now = tabs.some(([k]) => k === tab) ? tab : tabs[0]![0], p = {d, load: desk.load};
+  return <><header className="h"><h1>Staff</h1><button className="btn line" onClick={() => { store.set("cv.staff", null); location.reload(); }}>Sign out {s.name}</button></header>
+    <nav className="cats">{tabs.map(([k, t]) => <button key={k} className={k === now ? "on" : ""} onClick={() => setTab(k)}>{t}</button>)}</nav>
+    {now === "create" ? <Create {...p} next={() => setTab("questions")} /> : now === "questions" ? <Questions {...p} /> : now === "results" ? <Results {...p} /> : now === "news" ? <NewsDesk {...p} /> : <Dev {...p} />}</>;
+}
+type P = {d: Desk; load: () => Promise<void>};
+
+const STATES = "Abia,Adamawa,Akwa Ibom,Bauchi,Benue,Borno,Cross River,Delta,Ebonyi,Enugu,Gombe,Jigawa,Kaduna,Kano,Katsina,Kebbi,Kwara,Lagos,Nasarawa,Niger,Ogun,Oyo,Plateau,Rivers,Sokoto,Taraba,Yobe,Zamfara".split(",");
+interface Form { title: string; icon: string; category: Category; answers: string; rules: string; source: string; closes: string; keywords: string }
+const EMPTY: Form = {title: "", icon: "", category: "Politics", answers: "", rules: "", source: "", closes: "", keywords: ""};
+const COURT = "Later court cases, tribunals or protests don't change the result. If INEC cancels the election or declares nobody within 30 days of voting, the question is void.";
+const local = (iso: string) => { const d = new Date(iso); return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
+const TEMPLATES: [string, Form][] = [
+  ["🗳️ President 2027", {title: "Who will win the 2027 presidential election?", icon: "🗳️", category: "Politics", answers: "Bola Tinubu (APC)\nAtiku Abubakar (ADC)\nPeter Obi (NDC)\nSandy Onor (PDP)\nAnother candidate", rules: `The winner is the candidate INEC officially declares and returns as winner of the 2027 Nigerian presidential election. If there is a run-off, the winner of the run-off counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local("2027-01-16T07:00:00Z"), keywords: "INEC, Tinubu, Atiku, Peter Obi, presidential election, presidential candidate, 2027 election"}],
+  ["⚽ Football match", {title: "Will [team] beat [team] on [date]?", icon: "⚽", category: "Sports", answers: "", rules: "Yes if [team] is ahead after 90 minutes plus added time. Extra time and penalties don't count. A draw is No. If the match isn't played within 7 days of the date, the question is void.", source: "The competition's official website", closes: "", keywords: "Super Eagles"}],
+  ["💵 Naira rate", {title: "Will the official naira rate be below ₦[amount] to $1 on [date]?", icon: "💵", category: "Economy", answers: "", rules: "Yes if the closing NFEM rate the CBN publishes for [date] is below ₦[amount] for one US dollar. If nothing is published for that day, the last rate before it counts. The street rate doesn't count.", source: "Central Bank of Nigeria (cbn.gov.ng)", closes: "", keywords: "naira, CBN, exchange rate, dollar"}],
+  ["₿ Bitcoin price", {title: "Will Bitcoin be above $[amount] on [date]?", icon: "₿", category: "Crypto", answers: "", rules: "Yes if the closing price of the 1 minute BTC/USDT candle on Binance at 12:00 noon Nigerian time on [date] is above $[amount].", source: "Binance BTC/USDT chart", closes: "", keywords: "Bitcoin, BTC"}],
+  ["🎵 Award", {title: "Who will win [award] at [show]?", icon: "🎵", category: "Culture", answers: "[name]\n[name]\nSomeone else", rules: "The winner is whoever the organisers announce as the winner of [award] at [show]. If two people share it, or the award isn't given by [date], the question is void.", source: "The organisers' official announcement", closes: "", keywords: ""}],
+];
+const governor = (state: string): Form => ({title: `Which party will win the 2027 ${state} governorship election?`, icon: "🏛️", category: "Politics", answers: "APC\nADC\nPDP\nNDC\nAnother party", rules: `The winner is the party of the candidate INEC officially declares and returns as Governor of ${state} State in the 2027 election. If there is a rerun or run-off, the final declaration counts. ${COURT}`, source: "INEC's official declaration (inecnigeria.org)", closes: local("2027-02-06T07:00:00Z"), keywords: `${state} governor, ${state} governorship, ${state} guber`});
+
+function Create({d, load, next}: P & {next: () => void}) {
+  const {toast, reload} = useApp(), [f, setF] = useState(EMPTY), [busy, run] = useBusy();
+  const set = (k: keyof Form) => (e: {target: {value: string}}) => setF({...f, [k]: e.target.value});
+  const gaps = Object.values(f).some((v) => /\[[^\]]*\]/.test(v)), answers = f.answers.split("\n").map((x) => x.trim()).filter(Boolean);
+  return <form className="form" onSubmit={(e) => { e.preventDefault(); void run("Publishing…", async () => { await api("staff/create", {...f, answers, closesAt: Math.floor(new Date(f.closes).getTime() / 1000)}); toast("The question is live with free points."); setF(EMPTY); await Promise.all([load(), reload()]); next(); }); }}>
+    <p>Start from a ready question, or write your own.</p>
+    <div className="chips">{TEMPLATES.map(([n, t]) => <button type="button" key={n} onClick={() => setF(t)}>{n}</button>)}<select value="" aria-label="Governor question" onChange={(e) => e.target.value && setF(governor(e.target.value))}><option value="">🏛️ Governor 2027…</option>{STATES.map((s) => <option key={s}>{s}</option>)}</select></div>
+    <label>Question<input value={f.title} onChange={set("title")} maxLength={140} required /></label>
+    <div className="two"><label>Subject<select value={f.category} onChange={set("category")}>{CATEGORIES.map((c) => <option key={c}>{c}</option>)}</select></label><label>Emoji<input value={f.icon} onChange={set("icon")} maxLength={8} /></label></div>
+    <label>Answers, one per line<small>Leave empty for a Yes or No question. Always add "Another…" so every result is covered.</small><textarea rows={5} value={f.answers} onChange={set("answers")} /></label>
+    <label>Rules<small>Say exactly what makes it Yes, and what happens if it is cancelled. They can't be changed later.</small><textarea rows={6} value={f.rules} onChange={set("rules")} minLength={40} required /></label>
+    <label>Where the result comes from<input value={f.source} onChange={set("source")} required /></label>
+    <label>Trading closes (your local time)<small>Close before the result can be known, so nobody trades on it early.</small><input type="datetime-local" value={f.closes} onChange={set("closes")} required /></label>
+    <label>News words<small>Headlines with these words are shown under the question. Separate with commas.</small><input value={f.keywords} onChange={set("keywords")} /></label>
+    {gaps && <p className="warn">Fill in everything in [brackets] first.</p>}
+    <button className="btn main" disabled={!!busy || gaps}>{busy || "Publish with free points"}</button>
+    <p className="mute">{d.settings.contract ? "After this you can open it in USDC too, from Questions." : "It can be opened in USDC later, once the contract is deployed."}</p></form>;
+}
+
+function Questions({d, load}: P) {
+  const {config, toast, wallet, ask, reload} = useApp(), [busy, run] = useBusy(), [seed, setSeed] = useState("50"), [form, setForm] = useState(0);
+  const done = async (t: string) => { toast(t); await Promise.all([load(), reload()]); };
+  const edit = (e: EventView, b: object, t: string) => run("Saving…", async () => { await api("staff/edit", {id: e.id, ...b}); await done(t); });
+  if (!d.events.length) return <p className="empty">No questions yet. Make the first one in Create.</p>;
+  return <ul className="desk">{d.events.map((e) => { const linked = e.markets.some((m) => m.chain), n = e.markets.length, money = Number(seed);
+    return <li key={e.id}><Link to={`/q/${e.id}`}><b>{e.icon} {e.title}</b></Link><p className="mute">{e.done ? "Finished" : isOpen(e) ? `Closes ${date(e.closesAt, true)}` : "Closed"} · {pts(e.markets.reduce((a, m) => a + m.volume, 0))} pts{linked && ` · ${usd(e.markets.reduce((a, m) => a + (m.chain?.volume ?? 0), 0))} USDC`}{e.hidden && " · hidden"}</p>
+      <div className="chips">{d.staff.owner && <button disabled={!!busy} onClick={() => edit(e, {featured: !e.featured}, e.featured ? "Taken off the top." : "Now at the top of the home page.")}>{e.featured ? "★ On top" : "☆ Put on top"}</button>}
+        <button disabled={!!busy} onClick={() => edit(e, {hidden: !e.hidden}, e.hidden ? "Visible again." : "Hidden.")}>{e.hidden ? "Show" : "Hide"}</button>
+        {isOpen(e) && <button disabled={!!busy} onClick={() => confirm(`Close trading now for "${e.title}"? It can't be reopened.`) && (linked ? wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, "closeEarly", [e.markets.map((m) => BigInt(m.chain!.id))]); await api("staff/sync", {}); await done("Closed."); }) : ask("wallet") : edit(e, {close: true}, "Closed."))}>Close now</button>}
+        {isOpen(e) && !linked && config.contract && <button onClick={() => setForm(form === e.id ? 0 : e.id)}>Open in USDC</button>}
+        {linked && e.done && <button disabled={!!busy} onClick={() => wallet ? run("Check your wallet…", async () => { for (const m of e.markets) await write(config.chainId, config.contract, "returnSeed", [BigInt(m.chain!.id)]); await done("The starting money went back to the creator."); }) : ask("wallet")}>Return starting money</button>}</div>
+      {form === e.id && <div className="note"><label>Starting money for each answer (USDC)<input inputMode="decimal" value={seed} onChange={(x) => setSeed(x.target.value)} /></label>
+        <p>You pay {usd(money * n * 1e6 || 0)} in total{n > 1 && ` (${n} answers)`}. It lets people trade from the first minute. <b>It is at risk:</b> it pays the people who are right, and you can lose most of it. What is left comes back at the end. It opens at the chance people have given it with points so far. You may get some shares of your own, shown in your Portfolio. Fee rate: {Number(d.settings[`fee.${e.category}`]) / 100}%.</p>
+        <button className="btn main" disabled={!!busy || !(money >= 1)} onClick={() => wallet ? run("Check your wallet…", async (step) => { const ids = await openOnBase(config.chainId, config.contract, e, Number(d.settings[`fee.${e.category}`]), BigInt(Math.round(money * 1e6)), step); step("Checking…"); await api("staff/link", {event: e.id, ids}); setForm(0); await done("Open in USDC."); }) : ask("wallet")}>{busy || (wallet ? `Open on ${chainName(config.chainId)}` : "Connect wallet")}</button></div>}</li>; })}</ul>;
+}
+
+function Results({d, load}: P) {
+  const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), list = d.events.filter((e) => !e.done && !isOpen(e));
+  if (!list.length) return <p className="empty">No question is waiting for a result.</p>;
+  return <><p>Check the source named in the rules, then choose. {d.settings.approvals} approvers must choose the same answer{config.contract ? " (always 2 on Base)" : ""}.</p><ul className="desk">{list.map((e) => { const linked = e.markets.some((m) => m.chain), votes = d.votes.filter((v) => v.event === e.id), options: [string, string][] = [...(e.multi ? e.markets.map((m) => [String(m.id), m.label] as [string, string]) : [["yes", "Yes"], ["no", "No"]] as [string, string][]), ["void", "Void"]];
+    const proposed = linked && e.markets.every((m) => m.chain?.proposed);
+    const choose = (k: string, name: string) => { if (!confirm(`Result of "${e.title}": ${name}. Are you sure?`)) return; if (linked && !wallet) return ask("wallet");
+      void run("Sending…", async (step) => {
+        if (linked) { step("Check your wallet…"); await write(config.chainId, config.contract, "vote", [e.markets.map((m) => BigInt(m.chain!.id)), e.markets.map((m) => k === "void" ? 3 : e.multi ? (String(m.id) === k ? 1 : 2) : k === "yes" ? 1 : 2)]); await api("staff/sync", {}); toast("Your answer is on Base."); }
+        else { const r = await api<{decided: boolean; votes: number; need: number}>("staff/vote", {event: e.id, answer: k}); toast(r.decided ? "Decided. Everyone who was right has been paid." : `Saved. ${r.votes} of ${r.need} agree so far.`); }
+        await Promise.all([load(), reload()]); }); };
+    return <li key={e.id}><b>{e.icon} {e.title}</b><p className="rules">{e.rules}</p><p className="mute">Source: {e.source}{linked && " · decided on Base"}</p>
+      {votes.length > 0 && <p className="mute">{votes.map((v) => `${short(v.address)}: ${options.find(([k]) => k === v.answer)?.[1]}`).join(" · ")}</p>}
+      {proposed ? <p>Result given: {e.markets.map((m) => `${m.label} ${RESULT[m.chain!.proposed]}`).join(", ")}. Final {date(Math.max(...e.markets.map((m) => m.chain!.readyAt)), true)}, unless someone objects.</p>
+        : d.staff.approver && <div className="chips">{options.map(([k, n]) => <button key={k} disabled={!!busy} onClick={() => choose(k, n)}>{n}</button>)}</div>}</li>; })}</ul></>;
+}
+
+function NewsDesk({d, load}: P) {
+  const {reload} = useApp(), [busy, run] = useBusy(), set = (id: number, b: object) => run("…", async () => { await api("staff/news", {id, ...b}); await Promise.all([load(), reload()]); });
+  if (!d.news.length) return <p className="empty">No headlines yet. They are read from Nigerian publishers every few minutes.<br />{d.feeds.map((f) => `${f.name}: ${f.v ? f.v : "not read yet"}`).join(" · ")}</p>;
+  return <><p>Headlines come in on their own. Pin the important ones, hide the wrong ones, or tie one to a question.</p><p className="mute">{d.feeds.map((f) => `${f.name}: ${f.v ? f.v : "not read yet"}`).join(" · ")}</p><ul className="desk">{d.news.map((n) => <li key={n.id}><a href={n.url} target="_blank" rel="noopener noreferrer"><b>{n.title}</b></a><p className="mute">{n.source} · {ago(n.at)}{n.hidden && " · hidden"}</p><div className="chips"><button disabled={!!busy} onClick={() => set(n.id, {pinned: !n.pinned})}>{n.pinned ? "Unpin" : "Pin"}</button><button disabled={!!busy} onClick={() => set(n.id, {hidden: !n.hidden})}>{n.hidden ? "Show" : "Hide"}</button>
+    <select value={n.eventId ?? 0} aria-label="Question" onChange={(e) => void set(n.id, {event: Number(e.target.value)})}><option value={0}>No question</option>{d.events.map((e) => <option key={e.id} value={e.id}>{e.title}</option>)}</select></div></li>)}</ul></>;
+}
+
+interface Stats { total: Record<string, number>; series: {day: number; trades: number; volume: number; people: number; joined: number}[]; categories: {category: string; questions: number; volume: number; cVolume: number; cFees: number}[]; top: {id: number; title: string; volume: number; cVolume: number; cFees: number}[]; people: {address: string; name: string; creator: number; approver: number}[]; log: {address: string; what: string; at: number}[]; settings: Record<string, string> }
+const Tile = ({t, v, s}: {t: string; v: ReactNode; s?: string}) => <div><dt>{t}</dt><dd>{v}</dd>{s && <small>{s}</small>}</div>;
+
+function Bars({s}: {s: Stats["series"]}) {
+  const [k, setK] = useState<"people" | "trades" | "joined" | "volume">("people"), [at, setAt] = useState(-1), v = s.map((x) => (k === "volume" ? x.volume / 1e6 : x[k])), max = Math.max(...v, 1), day = (d: number) => new Date(d * 1000).toLocaleDateString("en-GB", {day: "numeric", month: "short", timeZone: "UTC"});
+  return <div className="bars"><nav className="cats small">{([["people", "People trading"], ["trades", "Trades"], ["joined", "New people"], ["volume", "Points traded"]] as const).map(([x, t]) => <button key={x} className={x === k ? "on" : ""} onClick={() => setK(x)}>{t}</button>)}</nav>
+    <p className="mute">{at < 0 ? `Last 14 days. Highest day: ${max === 1 && !Math.max(...v) ? 0 : max.toLocaleString("en", {maximumFractionDigits: 0})}` : `${day(s[at]!.day)}: ${v[at]!.toLocaleString("en", {maximumFractionDigits: 0})}`}</p>
+    <div className="plot" onPointerLeave={() => setAt(-1)}>{v.map((x, i) => <button key={i} aria-label={`${day(s[i]!.day)}: ${Math.round(x)}`} onPointerEnter={() => setAt(i)} onFocus={() => setAt(i)}><i style={{height: `${(x / max) * 100}%`}} className={at === i ? "on" : ""} /></button>)}</div>
+    <p className="ends"><span>{day(s[0]!.day)}</span><span>{day(s.at(-1)!.day)}</span></p></div>;
+}
+
+function Dev({load}: P) {
+  const {config, wallet, ask, toast, reload} = useApp(), [busy, run] = useBusy(), st = useLoad(() => api<Stats>("staff/stats"), [], 60_000), [v, setV] = useState<Record<string, string>>({}), [who, setWho] = useState({address: "", name: "", creator: true, approver: false});
+  const c = useLoad(async () => { if (!config.contract) return null; const r = <T,>(f: string) => read<T>(config.chainId, config.contract, f); const [owner, treasury, paused, cap, deposit, fees] = await Promise.all([r<string>("owner"), r<string>("treasury"), r<boolean>("paused"), r<bigint>("marketCap"), r<bigint>("objectionDeposit"), r<bigint>("feesReady")]); return {owner, treasury, paused, cap, deposit, fees, held: await usdcOf(config.chainId, config.contract)}; }, [config.contract, config.chainId], 30_000);
+  if (!st.d) return <p className="empty">{st.err || "Loading…"}</p>;
+  const {total: t, settings: s} = st.d, val = (k: string) => v[k] ?? s[k]!, dirty = Object.keys(v).filter((k) => v[k] !== s[k]);
+  const all = async (m: string) => { toast(m); await Promise.all([st.load(), load(), reload(), c.load()]); };
+  const save = (b: Record<string, string>, m = "Saved.") => run("Saving…", async () => { await api("staff/settings", b); setV({}); await all(m); });
+  const tx = (f: string, a: unknown[], m: string) => wallet ? run("Check your wallet…", async () => { await write(config.chainId, config.contract, f, a); await all(m); }) : ask("wallet");
+  const input = (k: string, label: string, hint?: string) => <label key={k}>{label}{hint && <small>{hint}</small>}<input inputMode="decimal" value={val(k)} onChange={(e) => setV({...v, [k]: e.target.value})} /></label>;
+  return <div className="dev">
+    <section><h2>People</h2><dl className="tiles"><Tile t="Joined" v={t.users!.toLocaleString("en")} s={`${t.newToday} in the last day`} /><Tile t="Traded, last day" v={t.active1} s={`${t.active7} in the last week`} /><Tile t="Trades" v={t.trades!.toLocaleString("en")} s={`${pts(t.volume!)} points`} /><Tile t="Questions open" v={t.open} s={`${t.waiting} waiting, ${t.done} finished`} /></dl><Bars s={st.d.series} /></section>
+    <section><h2>USDC and fees</h2><dl className="tiles"><Tile t="Fees earned" v={usd(t.cFees!)} s="all time" /><Tile t="Fees to collect" v={c.d ? usd(Number(c.d.fees)) : "–"} /><Tile t="Traded" v={usd(t.cVolume!)} /><Tile t="Held for users" v={usd(t.cHeld!)} s={`${t.cMarkets} on Base`} /></dl>
+      <div className="scroll"><table><thead><tr><th>Subject</th><th>Questions</th><th>Points</th><th>USDC</th><th>Fees</th></tr></thead><tbody>{st.d.categories.map((x) => <tr key={x.category}><td>{x.category}</td><td>{x.questions}</td><td>{pts(x.volume)}</td><td>{usd(x.cVolume)}</td><td>{usd(x.cFees)}</td></tr>)}</tbody></table></div>
+      <h3>Biggest questions</h3><div className="scroll"><table><thead><tr><th>Question</th><th>Points</th><th>USDC</th><th>Fees</th></tr></thead><tbody>{st.d.top.map((x) => <tr key={x.id}><td><Link to={`/q/${x.id}`}>{x.title}</Link></td><td>{pts(x.volume)}</td><td>{usd(x.cVolume)}</td><td>{usd(x.cFees)}</td></tr>)}</tbody></table></div></section>
+    <section><h2>Fee rates for new USDC questions</h2><p className="mute">In basis points: 400 = 4%. Fee = shares × rate × price × (1 − price), so 4% means at most 1¢ on a 50¢ share. Open questions keep their rate. The highest allowed is 1000.</p>
+      <div className="two">{CATEGORIES.map((k) => { const r = Number(val(`fee.${k}`)) || 0; return input(`fee.${k}`, k, `Highest: ${(r / 400).toFixed(2)}¢ a share. Standard: ${FEE_RATES[k]}`); })}</div></section>
+    <section><h2>Free points</h2><div className="two">{input("start", "Points when joining")}{input("daily", "Points each day")}{input("seed", "Depth of new questions", "Higher: prices move less with each trade")}{input("approvals", "Approvers who must agree", "For points only. USDC always needs 2")}</div>
+      {dirty.length > 0 && <button className="btn main" disabled={!!busy} onClick={() => save(Object.fromEntries(dirty.map((k) => [k, v[k]!])))}>{busy || "Save changes"}</button>}
+      <button className="btn line" disabled={!!busy} onClick={() => save({paused: s.paused === "1" ? "0" : "1"}, s.paused === "1" ? "Points trading is on." : "Points trading is paused.")}>{s.paused === "1" ? "Resume points trading" : "Pause points trading"}</button></section>
+    <section><h2>Staff</h2><p className="mute">Creators can open questions. Approvers decide results. For USDC they must also be added on the contract, which asks for your wallet.</p>
+      <ul className="desk">{st.d.people.map((p) => <li key={p.address}><b>{p.name}</b> <span className="mute">{short(p.address)} · {[p.creator && "creator", p.approver && "approver"].filter(Boolean).join(", ") || "removed"}</span><div className="chips"><button onClick={() => setWho({address: p.address, name: p.name, creator: !!p.creator, approver: !!p.approver})}>Change</button>
+        {config.contract && <><button disabled={!!busy} onClick={() => tx("setCreator", [p.address, !!p.creator], p.creator ? "Can open USDC questions." : "Can no longer open USDC questions.")}>{p.creator ? "Allow" : "Remove"} creator on Base</button><button disabled={!!busy} onClick={() => tx("setApprover", [p.address, !!p.approver], p.approver ? "Approver in 48 hours." : "No longer an approver on Base.")}>{p.approver ? "Add" : "Remove"} approver on Base</button></>}</div></li>)}</ul>
+      <form className="note" onSubmit={(e) => { e.preventDefault(); void run("Saving…", async () => { await api("staff/person", who); setWho({address: "", name: "", creator: true, approver: false}); await all("Saved."); }); }}><div className="two"><label>Name<input value={who.name} onChange={(e) => setWho({...who, name: e.target.value})} required /></label><label>Wallet address<input value={who.address} onChange={(e) => setWho({...who, address: e.target.value.trim()})} placeholder="0x…" required /></label></div>
+        <label className="tick"><input type="checkbox" checked={who.creator} onChange={(e) => setWho({...who, creator: e.target.checked})} />Can create questions</label><label className="tick"><input type="checkbox" checked={who.approver} onChange={(e) => setWho({...who, approver: e.target.checked})} />Can approve results</label><button className="btn main" disabled={!!busy}>{busy || "Save person"}</button></form></section>
+    <section><h2>USDC contract</h2>{!config.contract ? <Deploy people={st.d.people} save={(b) => save(b, "Contract deployed and saved.")} chainId={Number(s.chainId)} /> : <>
+      <p><a href={`${scan(config.chainId)}/address/${config.contract}`} target="_blank" rel="noopener noreferrer">{config.contract}</a><br /><span className="mute">{chainName(config.chainId)}</span></p>
+      {c.d ? <><dl className="facts"><dt>Owner</dt><dd>{short(c.d.owner)}</dd><dt>Fees go to</dt><dd>{short(c.d.treasury)}</dd><dt>Most money per question</dt><dd>{usd(Number(c.d.cap))}</dd><dt>Objection deposit</dt><dd>{usd(Number(c.d.deposit))}</dd><dt>USDC in the contract</dt><dd>{usd(Number(c.d.held))}</dd></dl>
+        <div className="chips"><button disabled={!!busy || !c.d.fees} onClick={() => tx("sendFees", [], "Fees sent to the treasury.")}>Collect {usd(Number(c.d.fees))} fees</button><button disabled={!!busy} onClick={() => tx("setPaused", [!c.d!.paused], c.d!.paused ? "Buying is on." : "Buying is paused. People can still sell and collect.")}>{c.d.paused ? "Resume buying" : "Pause buying"}</button>
+          <button disabled={!!busy} onClick={() => { const a = prompt("Most USDC one question may hold", String(Number(c.d!.cap) / 1e6)), b = a && prompt("Objection deposit in USDC", String(Number(c.d!.deposit) / 1e6)); if (a && b && Number(a) > 0 && Number(b) >= 0) void tx("setLimits", [BigInt(Math.round(Number(a) * 1e6)), BigInt(Math.round(Number(b) * 1e6))], "Limits saved."); }}>Change limits</button>
+          <button disabled={!!busy} onClick={() => { const a = prompt("Wallet that receives the fees (0x…)", c.d!.treasury); if (a && /^0x[0-9a-f]{40}$/i.test(a.trim())) void tx("setTreasury", [a.trim()], "Fees now go there."); }}>Change fee wallet</button></div></> : <p className="mute">{c.err || "Reading the contract…"}</p>}
+      <p><button className={s.real === "1" ? "btn line" : "btn main"} disabled={!!busy} onClick={() => (s.real === "1" || confirm(config.chainId === 8453 ? "This shows REAL MONEY trading to everyone. Has a lawyer cleared it and has the contract been checked by an outside auditor?" : "Show the test network USDC side to everyone?")) && void save({real: s.real === "1" ? "0" : "1"}, s.real === "1" ? "The USDC side is hidden." : "The USDC side is live.")}>{s.real === "1" ? "Hide the USDC side" : "Show the USDC side to everyone"}</button></p>
+      <p className="mute">To verify the source on Basescan: choose Standard JSON input and use <a href="/verify.json" download>this file</a>.</p></>}</section>
+    <section><h2>What staff did</h2><ul className="log">{st.d.log.map((l, i) => <li key={i}>{l.what} <small>{short(l.address)} · {ago(l.at)}</small></li>)}</ul></section>
+  </div>;
+}
+
+function Deploy({people, save, chainId}: {people: Stats["people"]; save: (b: Record<string, string>) => Promise<void> | void; chainId: number}) {
+  const {wallet, ask, toast} = useApp(), [busy, run] = useBusy(), [chain, setChain] = useState(chainId), [f, setF] = useState({treasury: "", approvers: people.filter((p) => p.approver).map((p) => p.address).join("\n"), cap: "1000", deposit: "20"});
+  const list = f.approvers.split(/[\s,]+/).filter(Boolean), good = (a: string) => /^0x[0-9a-f]{40}$/i.test(a), ok = list.length >= 2 && list.every(good) && new Set(list.map((x) => x.toLowerCase())).size === list.length && good(f.treasury) && Number(f.cap) >= 1 && Number(f.deposit) >= 0;
+  return <div className="form"><p>Not deployed yet. Start on the test network, try everything there, then use Base.</p>
+    <div className="chips">{[84532, 8453].map((x) => <button key={x} className={x === chain ? "on" : ""} onClick={() => setChain(x)}>{chainName(x)}</button>)}</div>
+    {chain === 8453 && <p className="warn">Real money. The contract is tested but no outside auditor has checked it yet.</p>}
+    <label>Wallet that receives the fees<input value={f.treasury} placeholder="0x…" onChange={(e) => setF({...f, treasury: e.target.value.trim()})} /></label>
+    <label>Approvers, one wallet per line<small>At least 2 different people, 3 is better. Two must agree on every result.</small><textarea rows={3} value={f.approvers} onChange={(e) => setF({...f, approvers: e.target.value})} /></label>
+    <div className="two"><label>Most USDC one question may hold<input inputMode="decimal" value={f.cap} onChange={(e) => setF({...f, cap: e.target.value})} /></label><label>Objection deposit (USDC)<input inputMode="decimal" value={f.deposit} onChange={(e) => setF({...f, deposit: e.target.value})} /></label></div>
+    <p className="mute">The wallet that deploys becomes the contract's owner.</p>
+    <button className="btn main" disabled={!!busy || (!!wallet && !ok)} onClick={() => wallet ? run("Check your wallet…", async () => { const contract = await deploy(chain, f.treasury, list, BigInt(Math.round(Number(f.cap) * 1e6)), BigInt(Math.round(Number(f.deposit) * 1e6))); toast(`Deployed at ${contract}`); await save({contract, chainId: String(chain)}); }) : ask("wallet")}>{busy || (wallet ? `Deploy on ${chainName(chain)}` : "Connect wallet")}</button></div>;
+}

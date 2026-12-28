@@ -1,0 +1,15 @@
+// One Cloudflare Worker serves the site (dist) and the API (/api/*).
+// The database has no id on purpose: Cloudflare creates it on the first deploy.
+// OWNER_WALLET is set in Cloudflare (Settings, Variables), never here.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "credivote-market",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2025-11-01",
+  "keep_vars": true,
+  "assets": {"directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": ["/api/*"]},
+  "d1_databases": [{"binding": "DB", "database_name": "credivote"}],
+  "ratelimits": [{"name": "LIMITER", "namespace_id": "7301", "simple": {"limit": 60, "period": 60}}],
+  "triggers": {"crons": ["* * * * *"]},
+  "observability": {"enabled": true}
+}

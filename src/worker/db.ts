@@ -1,0 +1,50 @@
+export interface Env { DB: D1Database; ASSETS: Fetcher; LIMITER?: RateLimit; OWNER_WALLET?: string; RPC_URL?: string }
+
+const TABLES = [
+  `CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY, name TEXT NOT NULL COLLATE NOCASE UNIQUE, token TEXT NOT NULL UNIQUE, balance INTEGER NOT NULL CHECK(balance>=0), granted INTEGER NOT NULL, daily_at INTEGER NOT NULL DEFAULT 0, ip TEXT, created_at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS users_ip ON users(ip)`,
+  `CREATE TABLE IF NOT EXISTS events(id INTEGER PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL, icon TEXT NOT NULL DEFAULT '', rules TEXT NOT NULL, source TEXT NOT NULL, closes_at INTEGER NOT NULL, multi INTEGER NOT NULL, keywords TEXT NOT NULL DEFAULT '', featured INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, created_by TEXT NOT NULL, created_at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS markets(id INTEGER PRIMARY KEY, event_id INTEGER NOT NULL, label TEXT NOT NULL, y INTEGER NOT NULL CHECK(y>0), n INTEGER NOT NULL CHECK(n>0), vol INTEGER NOT NULL DEFAULT 0, ver INTEGER NOT NULL DEFAULT 0, result INTEGER NOT NULL DEFAULT 0, chain_no INTEGER UNIQUE, chain TEXT)`,
+  `CREATE INDEX IF NOT EXISTS markets_event ON markets(event_id)`,
+  `CREATE TABLE IF NOT EXISTS positions(user_id INTEGER NOT NULL, market_id INTEGER NOT NULL, yes INTEGER NOT NULL DEFAULT 0 CHECK(yes>=0), no INTEGER NOT NULL DEFAULT 0 CHECK(no>=0), spent INTEGER NOT NULL DEFAULT 0, got INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(user_id, market_id)) WITHOUT ROWID`,
+  `CREATE INDEX IF NOT EXISTS positions_market ON positions(market_id)`,
+  `CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY, market_id INTEGER NOT NULL, user_id INTEGER NOT NULL, yes INTEGER NOT NULL, buy INTEGER NOT NULL, amount INTEGER NOT NULL, shares INTEGER NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS trades_market ON trades(market_id, id)`,
+  `CREATE INDEX IF NOT EXISTS trades_at ON trades(at)`,
+  `CREATE TABLE IF NOT EXISTS prices(market_id INTEGER NOT NULL, real INTEGER NOT NULL, at INTEGER NOT NULL, p REAL NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS prices_m ON prices(market_id, real, at)`,
+  `CREATE TABLE IF NOT EXISTS settled(market_id INTEGER PRIMARY KEY, result INTEGER NOT NULL, at INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS votes(event_id INTEGER NOT NULL, address TEXT NOT NULL, answer TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY(event_id, address))`,
+  `CREATE TABLE IF NOT EXISTS staff(address TEXT PRIMARY KEY, name TEXT NOT NULL, creator INTEGER NOT NULL, approver INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS sessions(token TEXT PRIMARY KEY, address TEXT NOT NULL, ends INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS nonces(nonce TEXT PRIMARY KEY, ends INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS settings(k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS news(id INTEGER PRIMARY KEY, url TEXT NOT NULL UNIQUE, title TEXT NOT NULL, source TEXT NOT NULL, category TEXT NOT NULL, at INTEGER NOT NULL, pinned INTEGER NOT NULL DEFAULT 0, hidden INTEGER NOT NULL DEFAULT 0, event_id INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS news_at ON news(at)`,
+  `CREATE TABLE IF NOT EXISTS log(id INTEGER PRIMARY KEY, address TEXT NOT NULL, what TEXT NOT NULL, at INTEGER NOT NULL)`,
+];
+
+const ready = new WeakSet<object>();
+export async function ensureTables(db: D1Database) {
+  if (ready.has(db)) return;
+  await db.batch(TABLES.map((t) => db.prepare(t)));
+  ready.add(db);
+}
+
+export const DEFAULTS = {
+  real: "0", paused: "0", chainId: "84532", contract: "", start: "1000", daily: "100", seed: "5000", approvals: "2",
+  "fee.Politics": "400", "fee.Sports": "500", "fee.Economy": "400", "fee.Crypto": "700", "fee.Culture": "500",
+};
+export type Settings = Record<keyof typeof DEFAULTS, string>;
+export async function settings(db: D1Database): Promise<Settings> {
+  const {results} = await db.prepare("SELECT k, v FROM settings").all<{k: string; v: string}>();
+  return {...DEFAULTS, ...Object.fromEntries(results.filter((r) => r.k in DEFAULTS).map((r) => [r.k, r.v]))};
+}
+
+export class Bad extends Error { constructor(message: string, readonly status = 400) { super(message); } }
+export const now = () => Math.floor(Date.now() / 1000);
+export async function sha(text: string) {
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, "0")).join("");
+}
+export const random = () => [...crypto.getRandomValues(new Uint8Array(24))].map((x) => x.toString(16).padStart(2, "0")).join("");

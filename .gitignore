@@ -1,0 +1,8 @@
+node_modules
+dist
+.wrangler
+.dev.vars
+*.log
+contracts/artifacts
+contracts/cache
+contracts/typechain-types
