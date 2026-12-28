@@ -15,7 +15,7 @@ A prediction market for Nigeria's 2027 elections. People trade Yes and No shares
 ## Set up on Cloudflare
 
 1. Workers & Pages, Create, import this repository. Build command `npm run build`, deploy command `npx wrangler deploy`.
-2. The first deploy creates the database. Nothing to copy.
+2. Create the database near your visitors, `npx wrangler d1 create credivote-eu --location weur`, and put its id in `wrangler.jsonc`.
 3. Settings, Variables: add `OWNER_WALLET` with the owner's wallet address (0x...). Until it is set nobody can sign in as staff.
 4. Optional secret `RPC_URL`: your own Base RPC address. Without it the public one is used.
 5. Open the site in a wallet browser, tap Connect wallet, then Menu, Staff.

@@ -75,7 +75,7 @@ function Root() {
     const address = await connect(w), old = store.get("cv.user"), staffPage = location.pathname === "/staff";
     store.set("cv.wallet", w.name);
     // Already signed in with this wallet: connecting was all it needed.
-    if (me?.wallet === address && !(staffPage || (me.staff && !store.get("cv.staff")))) return;
+    if (me?.wallet === address && !((staffPage || me.staff) && !store.get("cv.staff"))) return;
     step("Now sign the free message…");
     const {nonce} = await api<{nonce: string}>("wallet/nonce", {}), signature = await sign(loginText(location.host, address, nonce));
     const r = await api<{token: string; staff: string | null; me: Me}>("wallet/login", {address, nonce, signature});

@@ -136,9 +136,9 @@ async function api(req: Req, env: Env, url: URL): Promise<unknown> {
     case "GET staff/me": return who();
     case "GET staff/desk": {
       const s = await who();
-      const [ev, votes, set, nw] = [await events(db, "1=1"), (await db.prepare("SELECT v.event_id event, v.address, v.answer FROM votes v JOIN events e ON e.id=v.event_id WHERE e.done=0").all()).results, await settings(db), await news(db, "1=1", 40)];
-      const seen = new Map((await db.prepare("SELECT k, v FROM settings WHERE k LIKE 'feed.%'").all<{k: string; v: string}>()).results.map((r) => [r.k.slice(5), r.v]));
-      return {staff: s, events: ev, votes, settings: set, news: nw, feeds: FEEDS.map((f) => ({name: f.name, v: seen.get(f.name) ?? ""}))};
+      const [ev, votes, set, nw, feeds] = await Promise.all([events(db, "1=1"), db.prepare("SELECT v.event_id event, v.address, v.answer FROM votes v JOIN events e ON e.id=v.event_id WHERE e.done=0").all(), settings(db), news(db, "1=1", 40), db.prepare("SELECT k, v FROM settings WHERE k LIKE 'feed.%'").all<{k: string; v: string}>()]);
+      const seen = new Map(feeds.results.map((r) => [r.k.slice(5), r.v]));
+      return {staff: s, events: ev, votes: votes.results, settings: set, news: nw, feeds: FEEDS.map((f) => ({name: f.name, v: seen.get(f.name) ?? ""}))};
     }
     case "POST staff/create": return staff.createEvent(db, await who("creator"), b);
     case "POST staff/states": return staff.createStates(db, await who("creator"));
@@ -227,7 +227,7 @@ export default {
       return new Response(JSON.stringify(await api(req as unknown as Req, env, url)), {headers: HEADERS});
     } catch (e) {
       if (!(e instanceof Bad)) console.error(e);
-      return new Response(JSON.stringify({error: e instanceof Bad ? e.message : "Something went wrong. Try again."}), {status: e instanceof Bad ? e.status : 500, headers: HEADERS});
+      return new Response(JSON.stringify({error: e instanceof Bad ? e.message : /D1|overload|timed? ?out|connection/i.test(String(e)) ? "The server was slow just now. Nothing was lost. Try again in a moment." : "Something went wrong. Try again."}), {status: e instanceof Bad ? e.status : 500, headers: HEADERS});
     }
   },
   async scheduled(c, env) {

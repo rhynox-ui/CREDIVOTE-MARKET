@@ -9,7 +9,9 @@ import {deploy, forgetDeploy, halfDeployed, halfOpen, openOnBase, dollarOf, payU
 import {NETWORK, SCAN} from "./wallet.ts";
 
 export default function Staff() {
-  const {me, ask, config} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk"); }, [me], 60_000);
+  const {me, ask, config} = useApp(), [tab, setTab] = useState("create"), desk = useLoad(async () => { if (!store.get("cv.staff")) throw new Error(""); return api<Desk>("staff/desk").catch((e: Error & {status?: number}) => { if (e.status === 401) { store.set("cv.staff", null); throw new Error(""); } throw e; }); }, [me], 60_000);
+  // A slow answer is not a missing sign-in: say which of the two it is.
+  if (!desk.d && store.get("cv.staff")) return <><h1>Staff</h1><p className="empty">{desk.err || "Opening the staff page…"}</p>{desk.err && <button className="btn main" onClick={() => void desk.load()}>Try again</button>}</>;
   if (!desk.d) return <><h1>Staff</h1><p className="sub">Only for wallets the owner has added.</p>
     {me?.wallet && !me.staff ? <p className="note">{short(me.wallet)} is not on the staff list. Ask the owner to add it, or connect the right wallet.</p> : null}
     <button className="btn main" onClick={() => ask("wallet")}>{me?.staff ? "Sign in again" : "Connect wallet"}</button>

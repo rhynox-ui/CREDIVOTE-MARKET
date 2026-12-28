@@ -1,5 +1,6 @@
 // One Cloudflare Worker serves the site (dist) and the API (/api/*).
-// The database has no id on purpose: Cloudflare creates it on the first deploy.
+// The database is in Western Europe, near where visitors from Nigeria reach Cloudflare. For your own copy of the site, make one
+// with `npx wrangler d1 create credivote-eu --location weur` and put its id here.
 // OWNER_WALLET is set in Cloudflare (Settings, Variables), never here.
 {
   "$schema": "node_modules/wrangler/config-schema.json",
@@ -8,7 +9,7 @@
   "compatibility_date": "2025-11-01",
   "keep_vars": true,
   "assets": {"directory": "dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true},
-  "d1_databases": [{"binding": "DB", "database_name": "credivote"}],
+  "d1_databases": [{"binding": "DB", "database_name": "credivote-eu", "database_id": "6b046861-217c-455c-9ebf-8cbb04836549"}],
   "ratelimits": [{"name": "LIMITER", "namespace_id": "7301", "simple": {"limit": 240, "period": 60}}],
   "triggers": {"crons": ["* * * * *"]},
   "observability": {"enabled": true}

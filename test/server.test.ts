@@ -577,3 +577,11 @@ test("a wallet app whose own connection refuses says so in plain words", async (
   for (const e of [new UnknownRpcError(new Error(raw)), new Error(raw), {code: -32603, message: raw}]) assert.match(say(e), /wallet app's own connection/);
   assert.equal(say(new Error("Join first.")), "Join first.");
 });
+
+test("a database that doesn't answer gives a clear message, and the page can try again", async () => {
+  const x = await app();
+  const bad = {...x.env, DB: {prepare: () => { throw new Error("D1_ERROR: D1 DB is overloaded. Requests queued for too long."); }, batch: async () => { throw new Error("D1_ERROR: Network connection lost."); }}} as unknown as Env;
+  const r = await worker.fetch(new Request("https://x.test/api/home") as never, bad);
+  assert.equal(r.status, 500);
+  assert.match((await r.json() as {error: string}).error, /server was slow/);
+});
