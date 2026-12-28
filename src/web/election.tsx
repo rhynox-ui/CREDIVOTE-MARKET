@@ -1,6 +1,6 @@
 // The 2027 election parts of the home page, and the Candidates and States pages.
 import {useState} from "react";
-import {CANDIDATES, STATES, VOTING, type EventView} from "../shared/types.ts";
+import {STATES, VOTING, type EventView} from "../shared/types.ts";
 import {pct} from "./api.ts";
 import {Countdown, Deck} from "./hero.tsx";
 import {MAP} from "./map.ts";
@@ -25,13 +25,14 @@ export function StatsBar() {
   return <dl className="bar">{rows.map(([i, k, v, more]) => <div key={k}><Icon d={i} /><span><dt>{k}</dt><dd>{v} {more && <small>{more}</small>}</dd></span></div>)}</dl>;
 }
 
-function rows(e: EventView | undefined, mode: Mode) {
-  return e ? view(e, mode).top.filter((x) => split(x.m.label).party).map((x) => ({...split(x.m.label), p: x.p as number | null, change: x.change, to: `/q/${e.id}?m=${x.m.id}`, open: isOpen(e)})) : CANDIDATES.map((c) => ({...split(c), p: null, change: 0, to: "", open: false}));
+/** Only what people can really trade. Without the question there is nobody to show. */
+export function rows(e: EventView | undefined, mode: Mode) {
+  return e ? view(e, mode).top.filter((x) => split(x.m.label).party).map((x) => ({...split(x.m.label), p: x.p, change: x.change, to: `/q/${e.id}?m=${x.m.id}`, open: isOpen(e)})) : [];
 }
 export function Candidates() {
   const {events, mode} = useApp(), e = president(events, mode);
   return <section className="panel"><header><h2>Presidential candidates</h2><Link to="/candidates">View all</Link></header>
-    <ul className="cands">{rows(e, mode).slice(0, 5).map((c) => <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} /></span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="mini yes">{c.open ? "Trade" : "View"}</Link></>}</li>)}</ul></section>;
+    <ul className="cands">{rows(e, mode).slice(0, 5).map((c) => <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} /></span><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="mini yes">{c.open ? "Trade" : "View"}</Link></li>)}</ul></section>;
 }
 
 export function StateMap() {
@@ -65,16 +66,17 @@ export function StatesPage() {
 }
 
 /** The election has its own section. Everything else on the site is about all of Nigeria. */
-const Panels = () => { const {events, mode} = useApp(), any = events.some((e) => e.state && shown(e, mode)); return <div className={any ? "three" : "three duo"}><Candidates /><StateMap />{any && <LiveStates />}</div>; };
+const Panels = () => { const {events, mode} = useApp(), any = events.some((e) => e.state && shown(e, mode)); const who = !!president(events, mode); return <div className={`three ${who ? (any ? "" : "duo") : any ? "map-first" : "solo"}`}>{who && <Candidates />}<StateMap />{any && <LiveStates />}</div>; };
 export function ElectionsPage() {
   return <><h1>2027 elections</h1><p className="sub">Who becomes president, and who gets the most votes in each state. <Link to="/candidates">Candidates</Link> · <Link to="/states">States</Link></p>
     <Countdown title="Presidential election day" at={VOTING} over="Trading on the presidential election has closed. Results come from INEC." /><Panels /></>;
 }
 export function CandidatesPage() {
   const {events, mode} = useApp(), e = president(events, mode), st = events.filter((x) => x.state && shown(x, mode) && view(x, mode).volume > 0);
+  if (!e) return <><h1>Candidates</h1><div className="note"><b>The presidential question isn't open yet.</b><p>The candidates and their chances appear here as soon as it opens. You can already predict who gets the most votes in each state.</p><Link to="/states" className="btn main">Predict by state</Link></div></>;
   return <><h1>Candidates</h1><p className="sub">The chance traders give each one to win the presidency, and the states where they lead. Other names on INEC's list are covered by "Another candidate".</p>
     <ul className="cands all">{rows(e, mode).map((c) => { const ahead = st.filter((x) => split(view(x, mode).top[0]!.m.label).name === c.name).map((x) => x.state).sort();
-      return <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} />{c.p !== null && <i className="meter"><i style={{width: `${c.p * 100}%`}} /></i>}{st.length > 0 && <small>{ahead.length ? `Leads in ${ahead.length}: ${ahead.join(", ")}` : "Not leading in any state yet"}</small>}</span>{c.p === null ? <small>Opens soon</small> : <><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="btn main">{c.open ? "Trade" : "View"}</Link></>}</li>; })}</ul></>;
+      return <li key={c.name}><Face {...c} /><span className="nm"><b>{c.name}</b><Party p={c.party} /><i className="meter"><i style={{width: `${c.p * 100}%`}} /></i>{st.length > 0 && <small>{ahead.length ? `Leads in ${ahead.length}: ${ahead.join(", ")}` : "Not leading in any state yet"}</small>}</span><span className="n">{pct(c.p)}<Change v={c.change} /></span><Link to={c.to} className="btn main">{c.open ? "Trade" : "View"}</Link></li>; })}</ul></>;
 }
 
 export const VoteNav = () => { const {path} = useApp(); return <nav className="sub-top votes" aria-label="Elections">{[["/", "President"], ["/states", "States"], ["/candidates", "Candidates"], ["/news", "News"], ["/activity", "Live trades"], ["/leaders", "Leaders"]].map(([to, t]) => <Link key={to} to={to!} className={path === to && !location.search ? "on" : ""}>{t}</Link>)}</nav>; };
