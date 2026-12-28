@@ -99,3 +99,4 @@ main>section.market{margin-top:22px}.market>.h h2{font-size:1.45rem;font-weight:
 @media(max-width:700px){.three .map{order:0}}@media(min-width:861px){.sub-top.votes{display:none}}
 .dev .big{font:700 1.6rem Montserrat,sans-serif}
 .dev .chips{margin-top:12px}
+.dev{grid-template-columns:minmax(0,1fr)}.dev .warn li{list-style:disc;margin-left:20px}
