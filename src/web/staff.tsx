@@ -1,7 +1,7 @@
 // Private: only wallets on the staff list get past sign-in, and the server checks every action again.
 import {useEffect, useState, type ReactNode} from "react";
-import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, governorOf, GOVERNORS, GUBER, OTHERS, FEE_RATES, SITTING, sitting, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
-import {alike} from "../shared/same.ts";
+import {type Banner, type Front, CANDIDATES, CATEGORIES, COURT, DECLARED, governorOf, GOVERNORS, seatOf, seatState, GUBER, OTHERS, FEE_RATES, SITTING, sitting, STATES, stateQuestion, VOTING, type Category, type EventView} from "../shared/types.ts";
+import {alike, whosePhoto, type Person} from "../shared/same.ts";
 import {ago, api, date, pts, short, store, usd, type Desk} from "./api.ts";
 import {BannerCard, Countdown} from "./hero.tsx";
 import {ELECTION} from "../shared/questions.ts";
@@ -99,6 +99,61 @@ function AnswerPhotos({labels, title = "Photos of the answers", names, after}: {
     <ul>{labels.map((l) => { const has = faces[l.toLowerCase()]; return <li key={l}><Face label={l} name={names?.(l)} /><b>{names?.(l) ?? l}{names && <small>{l.replace(/^governor of /i, "")}</small>}</b><button type="button" onClick={() => { setAt(at === l ? "" : l); setLink(""); setCredit(has?.credit ?? ""); }}>{has ? "Change" : "Add"}</button>
       {at === l && <div className="photo"><label>Photo by<small>Leave empty if the photo is yours.</small><input value={credit} onChange={(e) => setCredit(e.target.value)} maxLength={160} placeholder="Name of the photographer, licence" /></label><div className="chips"><label className="pick-photo">{busy || "Choose a photo"}<input type="file" accept="image/*" aria-label={`Photo of ${l}`} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void shrink(f, true).then((s) => save(l, s, credit), (x: Error) => toast(x.message, true)); }} /></label>{has && <button type="button" disabled={!!busy} onClick={() => save(l, "")}>Remove photo</button>}</div>
         <label>Or paste a picture link<input type="url" value={link} onChange={(e) => setLink(e.target.value.trim())} maxLength={500} placeholder="https://" /></label>{link && <button type="button" className="btn line" disabled={!!busy} onClick={() => save(l, link, credit)}>Use this link</button>}</div>}</li>; })}</ul></details>;
+}
+/** Everyone who should have a photo. The governor in office is joined to the candidate with the same name in the same state. */
+export function people(events: EventView[]): Person[] {
+  const list = new Map<string, Person & {states: Set<string>}>();
+  for (const e of events) if (e.multi && !e.done) for (const m of e.markets) {
+    const {name, party} = split(m.label), k = m.label.toLowerCase(), state = governorOf(e.title) || seatState(seatOf(e.title)), was = list.get(k);
+    if (!party) continue;
+    if (was) was.states.add(state); else list.set(k, {name, party, where: seatOf(e.title) || (state ? `${state} governor` : /presidential/i.test(e.title) ? "President" : ""), labels: [k], states: new Set([state])});
+  }
+  const all = [...list.values()];
+  for (const s of STATES) if (SITTING[s]) {
+    const same = all.find((p) => p.name === SITTING[s] && p.states.has(s));
+    if (same) same.labels.push(sitting(s)); else all.push({name: SITTING[s]!, party: "", where: `Governor of ${s} today`, labels: [sitting(s)], states: new Set([s])});
+  }
+  return all.map(({states: _, ...p}) => p);
+}
+interface Pick { id: number; file: string; src: string; who: Person | null; find: string; err: string }
+let picks = 0;
+/** Many photos in one go. The file name says whose photo it is, and staff check every match before saving. */
+function ManyPhotos({d, after}: {d: Desk; after: () => Promise<unknown>}) {
+  const {faces, reload, toast} = useApp(), [busy, run] = useBusy(), [list, setList] = useState<Pick[]>([]), [credit, setCredit] = useState("");
+  const all = people(d.events), missing = all.filter((p) => p.labels.some((l) => !faces[l])), ready = list.filter((x) => x.who);
+  const change = (id: number, v: Partial<Pick>) => setList((o) => o.map((x) => x.id === id ? {...x, ...v} : x));
+  const say = (p: Person) => `${p.name}${p.party && ` (${p.party})`}`, twice = (x: Pick) => !!x.who && list.some((y) => y.id < x.id && y.who?.labels[0] === x.who!.labels[0]);
+  const add = (files: File[]) => run("Preparing…", async (step) => {
+    for (const [i, f] of files.entries()) {
+      step(`Preparing ${i + 1} of ${files.length}…`);
+      const src = await shrink(f, true).catch(() => ""), x = {id: ++picks, file: f.name, src, who: src ? whosePhoto(f.name, all) : null, find: "", err: src ? "" : "This photo can't be opened."};
+      setList((o) => [...o, x]);
+    }
+  });
+  const save = () => run("Saving…", async (step) => {
+    let n = 0;
+    for (const [i, x] of ready.entries()) {
+      step(`Saving ${i + 1} of ${ready.length}…`);
+      try {
+        for (const label of x.who!.labels) for (let t = 0; ; t++) try { await api("staff/face", {label, photo: x.src, credit}); break; } catch (e) {
+          if ((e as {status?: number}).status !== 429 || t > 7) throw e;
+          await new Promise((r) => setTimeout(r, 8000));
+        }
+        n++; setList((o) => o.filter((y) => y.id !== x.id));
+      } catch (e) { change(x.id, {err: (e as Error).message}); }
+    }
+    await Promise.all([reload(), after()]); toast(n === ready.length ? `${n} ${n === 1 ? "photo is" : "photos are"} on.` : `${n} of ${ready.length} photos are on. Try the others again.`, n !== ready.length);
+  });
+  return <details className="faces many"><summary>Add many photos at once ({missing.length} people have none)</summary>
+    <p className="mute">Name each file after the person, such as <b>Eric Opah.jpg</b>. If two people share a name, add the party: <b>Eric Opah APC.jpg</b>. Pick as many as you like, check whose photo each one is, then save. Only use photos you are allowed to use.</p>
+    <div className="photo"><div className="chips"><label className="pick-photo">{busy || "Choose photos"}<input type="file" accept="image/*" multiple disabled={!!busy} aria-label="Choose photos" onChange={(e) => { const f = [...e.target.files ?? []]; e.target.value = ""; if (f.length) void add(f); }} /></label>
+      <button type="button" disabled={!missing.length} onClick={() => navigator.clipboard.writeText(missing.map((p) => `${say(p)}, ${p.where}`).join("\n")).then(() => toast("The list is copied. Paste it where you want."), () => toast("This browser can't copy.", true))}>Copy the names without a photo</button></div>
+      {list.length > 0 && <label>Photos by<small>Used for all of them. Leave empty if the photos are yours.</small><input value={credit} onChange={(e) => setCredit(e.target.value)} maxLength={160} placeholder="Name of the photographer, licence" /></label>}</div>
+    {list.length > 0 && <><ul>{list.map((x) => { const q = x.find.trim().toLowerCase(), hits = q.length < 2 ? [] : all.filter((p) => `${say(p)} ${p.where}`.toLowerCase().includes(q)).slice(0, 6); return <li key={x.id}>{x.src ? <img className="face" src={x.src} alt="" /> : <span className="face" />}
+      <b>{x.who ? say(x.who) : "Whose photo is this?"}<small>{x.who ? x.who.where : x.file}</small>{x.who?.labels.some((l) => faces[l]) && <small>Replaces the photo there now</small>}{twice(x) && <small className="bad">You picked two photos of this person. The last one is used.</small>}{x.err && <small className="bad">{x.err}</small>}</b>
+      <button type="button" disabled={!!busy} onClick={() => x.who ? change(x.id, {who: null}) : setList(list.filter((y) => y.id !== x.id))}>{x.who ? "Change" : "Remove"}</button>
+      {!x.who && x.src && <div className="photo"><input type="search" value={x.find} onChange={(e) => change(x.id, {find: e.target.value})} placeholder="Type a name or a state" aria-label={`Whose photo is ${x.file}?`} /><div className="chips">{hits.map((p) => <button type="button" key={p.labels[0]} onClick={() => change(x.id, {who: p, find: "", err: ""})}>{say(p)}{p.where && ` · ${p.where}`}</button>)}</div></div>}</li>; })}</ul>
+      <button type="button" className="btn main" disabled={!!busy || !ready.length} onClick={save}>{busy || `Save ${ready.length} ${ready.length === 1 ? "photo" : "photos"}`}</button>{ready.length < list.length && <p className="mute">{list.length - ready.length} without a name will not be saved.</p>}</>}</details>;
 }
 /** For when a party or a court replaces a candidate. The party can't change. */
 function Names({e, save, busy}: {e: EventView; save: (names: Record<number, string>) => void; busy: boolean}) {
@@ -237,7 +292,7 @@ function Questions({d, load}: P) {
   };
   if (!d.events.length) return <p className="empty">No questions yet. Make the first one in Create.</p>;
   const found = d.events.filter((e) => `${e.title} ${e.markets.map((m) => m.label).join(" ")}`.toLowerCase().includes(find.trim().toLowerCase()));
-  return <><AnswerPhotos title="Photos of the governors, on the States page" labels={STATES.map(sitting)} names={(l) => SITTING[STATES.find((s) => sitting(s) === l)!]} after={load} />
+  return <><ManyPhotos d={d} after={load} /><AnswerPhotos title="Photos of the governors, on the States page" labels={STATES.map(sitting)} names={(l) => SITTING[STATES.find((s) => sitting(s) === l)!]} after={load} />
     <div className="find"><input type="search" placeholder={`Search ${d.events.length} questions or candidates`} aria-label="Search questions" value={find} onChange={(e) => { setFind(e.target.value); setShow(30); }} /></div><ul className="desk">{found.slice(0, show).map((e) => { const linked = e.markets.some((m) => m.chain), n = e.markets.length, money = Number(seed);
     return <li key={e.id}><Link to={`/q/${e.id}`} className="with">{e.image && <Ico e={e} />}<b>{!e.image && `${e.icon} `}{e.title}</b></Link><p className="mute">{e.done ? "Finished" : isOpen(e) ? `Closes ${date(e.closesAt, true)}` : "Closed"}{!e.done && e.due > 0 && ` · result expected by ${date(e.due)}`} · {pts(e.markets.reduce((a, m) => a + m.volume, 0))} pts{linked && ` · ${usd(e.markets.reduce((a, m) => a + (m.chain?.volume ?? 0), 0))} USDC`}{e.paused && !e.done && " · paused"}{e.hidden && " · hidden"}</p>
       <div className="chips">{d.staff.owner && <button disabled={!!busy} onClick={() => edit(e, {featured: !e.featured}, e.featured ? "Taken off the top." : "Now at the top of the home page.")}>{e.featured ? "★ On top" : "☆ Put on top"}</button>}

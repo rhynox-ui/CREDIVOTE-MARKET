@@ -73,6 +73,6 @@ News pictures load from the publishers. `contracts/vendor/ConditionalTokens.json
 
 ## Photos of candidates, governors and questions
 
-Files in `public/faces` and `public/pics` come from Wikimedia Commons and are cropped. Who made each one, its licence and a link are in `src/shared/faces.ts` and `src/shared/pics.ts`, and the site shows them under "Photo credits". Staff can replace a photo in Staff, Questions.
+Files in `public/faces` and `public/pics` come from Wikimedia Commons and are cropped. Who made each one, its licence and a link are in `src/shared/faces.ts` and `src/shared/pics.ts`, and the site shows them under "Photo credits". Staff can replace a photo in Staff, Questions. "Add many photos at once" there takes many files together and matches each to a person by its file name.
 
 The candidates are in `src/shared/races.ts`, from INEC's final lists as copied by ngelections.com. Staff can change a name when a party or a court replaces a candidate.
