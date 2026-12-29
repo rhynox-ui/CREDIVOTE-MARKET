@@ -1,10 +1,12 @@
-// Photos that come with the site: free ones from Wikimedia Commons, each checked by eye. Staff can replace them.
+// Photos that come with the site: free ones from Wikimedia Commons, each checked by eye.
+// The one of Sandy Onor was sent by the site owner, so it has no credit. Staff can replace them.
 // The label is an answer in small letters, or "governor of <state>" for the governor in office.
 export interface Photo { label: string; image: string; credit: string; link: string }
 export const PHOTOS: Photo[] = [
   {label: "bola tinubu (apc)", image: "/faces/tinubu.webp", credit: "Nosa Asemota (CC BY-SA 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Bola_Tinubu_portrait_(cropped).jpg"},
   {label: "atiku abubakar (adc)", image: "/faces/atiku.webp", credit: "Etauso (CC0)", link: "https://commons.wikimedia.org/wiki/File:Atiku_Abubakar_2023.jpg"},
   {label: "peter obi (ndc)", image: "/faces/obi.webp", credit: "Dgr8Josh (CC BY 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:H.E._Peter_Obi_(cropped).jpg"},
+  {label: "sandy onor (pdp)", image: "/faces/sandy-onor.webp", credit: "", link: ""},
   {label: "omoyele sowore (aac)", image: "/faces/sowore.webp", credit: "Mohamed Nanabhay (CC BY 2.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Omoyele_Sowore_(29682338514).jpg"},
   {label: "governor of abia", image: "/faces/governor-abia.webp", credit: "Mastashat (CC0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Alex_otti.jpg"},
   {label: "governor of adamawa", image: "/faces/governor-adamawa.webp", credit: "Au93212 (CC BY 4.0, cropped)", link: "https://commons.wikimedia.org/wiki/File:Ahmadu_Fintiri.jpg"},

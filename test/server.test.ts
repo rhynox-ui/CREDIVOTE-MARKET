@@ -744,7 +744,7 @@ test("every photo belongs to a governor or to an answer of a ready question", ()
   const all = new Set(ELECTION.flatMap((q) => q.answers.map((a) => a.toLowerCase())));
   for (const p of PHOTOS) assert.ok(all.has(p.label) || STATES.some((s) => sitting(s) === p.label && SITTING[s]), p.label);
   assert.equal(new Set(PHOTOS.map((p) => p.label)).size, PHOTOS.length);
-  for (const p of PHOTOS) assert.ok(p.credit && /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(p.link), p.label);
+  for (const p of PHOTOS) if (p.label !== "sandy onor (pdp)") assert.ok(p.credit && /^https:\/\/commons\.wikimedia\.org\/wiki\/File:/.test(p.link), p.label);
 });
 
 test("a replaced candidate: staff change the name, never the party", async () => {
